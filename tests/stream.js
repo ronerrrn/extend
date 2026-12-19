@@ -7,6 +7,8 @@ if (process.argv.includes('--software')) app.commandLine.appendSwitch('disable-a
 const fs = require('node:fs')
 const wait = ms => new Promise(resolve=>setTimeout(resolve,ms))
 let control, card, client
+// Keep the test runner alive until the post-close display assertion has run.
+app.on('window-all-closed',()=>{})
 async function until(fn, timeout=10000) {
   const end = Date.now()+timeout
   do {
@@ -22,7 +24,8 @@ function log(win,label) {
 }
 async function run() {
   control = await controller(false)
-  const { win } = control; if (process.argv.includes('--preview')) win.showInactive()
+  const { win } = control
+  if (process.argv.includes('--preview')) win.showInactive()
   const desktop = code => win.webContents.executeJavaScript(code,true)
   log(win,'desktop')
   await until(()=>desktop('!$("#toggle").disabled'),18000)
@@ -39,10 +42,16 @@ async function run() {
     await wait(300); const preview = await win.webContents.capturePage()
     fs.writeFileSync('.cache/preview.png',preview.toPNG())
   }
-  const r = card.getBounds(); client = new BrowserWindow({ x:r.x+15,y:r.y+10,width:350,height:180,frame:false,show:false,skipTaskbar:true,focusable:false, webPreferences: { partition:'phone-test',backgroundThrottling:false } })
+  const r = card.getBounds()
+  client = new BrowserWindow({
+    x:r.x+15, y:r.y+10, width:350, height:180, frame:false,
+    show:false, skipTaskbar:true, focusable:false,
+    webPreferences: { partition:'phone-test',backgroundThrottling:false }
+  })
   log(client,'client')
   const browser = code => client.webContents.executeJavaScript(code,true)
-  await client.loadURL(url); client.showInactive()
+  await client.loadURL(url)
+  client.showInactive()
   console.log('Receiver',await browser('[typeof RTCPeerConnection,window.isSecureContext,document.querySelector("#message").textContent]'))
   await until(()=>browser('document.body.classList.contains("live")'),16000)
   await wait(1800)
@@ -55,14 +64,19 @@ async function run() {
   server.drop()
   await until(()=>server.peer && server.peer.id!==id && server.peer.stage==='answered')
   await until(()=>browser('document.body.classList.contains("live")'))
-  console.log('Reconnect',await browser('('+measure.toString()+')(document.querySelector("video"),2)'))
+  const after = await browser('('+measure.toString()+')(document.querySelector("video"),2)')
+  console.log('Reconnect',after)
+  if (after.fps < 5 || after.invalid > 2) throw Error('Reconnect failed')
   if (process.argv.includes('--preview')) {
     const image = await win.webContents.capturePage()
     fs.writeFileSync('.cache/connected.png',image.toPNG())
   }
   card.destroy()
   client.destroy()
-  if (process.argv.includes('--close-window')) win.close()
+  if (process.argv.includes('--close-window')) {
+    win.close()
+    await until(()=>win.isDestroyed())
+  }
   else await desktop('toggle()')
   if (devices().some(d=>d.vdd && d.active)) throw Error('VDD remained on')
   console.log('Stopped and detached')
@@ -77,8 +91,8 @@ function finish(code) {
 app.whenReady().then(run).then(()=>finish(0)).catch(async e=>{
   console.error(e.message,control?.server?.peer?.stage)
   try {
-    if (control) console.log('Desktop:',await control.win.webContents.executeJavaScript('document.querySelector("#error").textContent'))
-    if (client) console.log('Receiver:',await client.webContents.executeJavaScript('document.querySelector("#message").textContent'))
+    if (control && !control.win.isDestroyed()) console.log('Desktop:',await control.win.webContents.executeJavaScript('document.querySelector("#error").textContent'))
+    if (client && !client.isDestroyed()) console.log('Receiver:',await client.webContents.executeJavaScript('document.querySelector("#message").textContent'))
   } finally { finish(1) }
 })
 setTimeout(()=>finish(2),process.argv.includes('--long') ? 125000 : 65000)
