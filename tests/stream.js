@@ -3,7 +3,7 @@ const { app, BrowserWindow } = require('electron')
 const { controller } = require('../app/controller')
 const { devices } = require('../app/display')
 const { pattern, measure } = require('./probe')
-if (process.argv.includes('--software')) app.commandLine.appendSwitch('disable-accelerated-video-encode')
+require('../app/runtime').configureStreaming(app.commandLine)
 const fs = require('node:fs')
 const wait = ms => new Promise(resolve=>setTimeout(resolve,ms))
 let control, card, client
@@ -23,6 +23,7 @@ function log(win,label) {
   })
 }
 async function run() {
+  if (devices().some(d=>d.vdd && d.active)) throw Error('Close Extend before the test')
   control = await controller(false)
   const { win } = control
   if (process.argv.includes('--preview')) win.showInactive()
@@ -38,7 +39,8 @@ async function run() {
   await wait(400)
   const server = control.server
   const url = server.origin+'/#'+server.pair.code
-  if (process.argv.includes('--panel')) {
+  const legacy=process.argv.includes('--legacy-client')
+  if (legacy || process.argv.includes('--panel')) {
     if (!require('node:fs').existsSync('.cache')) fs.mkdirSync('.cache')
     win.showInactive()
     await desktop('$("#diagnostics").open=true')
@@ -54,6 +56,23 @@ async function run() {
     webPreferences: { partition:'phone-test',backgroundThrottling:false }
   })
   log(client,'client')
+  let servedLegacy=false
+  if (legacy) {
+    // Load the actual v0.1 client. Signaling, auth, video and the host stay on the new version.
+    const { net }=require('electron')
+    const old=new Map(['client.js','receiver.js','index.html','phone.css'].map(name=>[
+      server.origin+'/'+(name==='index.html'?'':name),fs.readFileSync('.cache/reference/phone/'+name)
+    ]))
+    client.webContents.session.protocol.handle('http',async request=>{
+      const current=await net.fetch(request,{bypassCustomProtocolHandlers:true})
+      if (!old.has(request.url)) return current
+      if (request.url.endsWith('/client.js')) servedLegacy=true
+      const headers=new Headers(current.headers)
+      headers.delete('content-length')
+      headers.delete('transfer-encoding')
+      return new Response(old.get(request.url),{headers})
+    })
+  }
   const browser = code => client.webContents.executeJavaScript(code,true)
   await client.loadURL(url)
   client.showInactive()
@@ -64,7 +83,11 @@ async function run() {
   const results = await browser('('+measure.toString()+')(document.querySelector("video"),'+seconds+')')
   console.log('WebRTC',results)
   console.log('Stats',await desktop('[document.querySelector("footer").innerText,$("#codec").title]'))
-  if (process.argv.includes('--panel')) {
+  if (legacy) {
+    if (!server.inspecting || !servedLegacy || !await browser('typeof globalThis.extendMetrics==="undefined"'))
+      throw Error('Expected legacy viewer without telemetry')
+    console.log('Legacy client accepted optional diagnostics message')
+  } else if (process.argv.includes('--panel')) {
     const data=await desktop('document.querySelector("#metrics").innerText')
     console.log(data)
     if (!/Декодирование\s+[\d.]+ FPS/.test(data) || !/CPU Extend\s+[\d.]+%/.test(data))
@@ -72,6 +95,15 @@ async function run() {
     fs.writeFileSync('.cache/panel.png',(await win.webContents.capturePage()).toPNG())
     await desktop('$("#diagnostics").open=false')
     await until(()=>!server.inspecting)
+    await desktop('$("#diagnostics").open=true')
+    await until(()=>server.inspecting)
+    win.minimize()
+    await until(()=>!server.inspecting)
+    win.restore()
+    await until(()=>server.inspecting)
+    await desktop('$("#diagnostics").open=false')
+  } else if (await browser('typeof globalThis.extendMetrics!=="undefined"')) {
+    throw Error('Receiver metrics loaded while panel closed')
   }
   if (results.fps < 5 || results.invalid > 2) throw Error('Unexpected image')
   const id = server.peer.id
