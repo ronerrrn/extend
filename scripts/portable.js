@@ -12,7 +12,7 @@ for (const name of fs.readdirSync(runtime)) {
   if (name === 'resources') continue
   copy(path.join(runtime,name),path.join(output,name === 'electron.exe' ? 'Extend.exe' : name))
 }
-for (const src of ['package.json','app','phone','build/display.exe']) copy(src,path.join(app,src))
+for (const src of ['package.json','app','phone','build/display.exe','build/gpu.exe']) copy(src,path.join(app,src))
 for (const name of ['ws','qrcode-generator','js-sha256']) {
   const dir = 'node_modules/'+name
   for (const file of fs.readdirSync(dir)) {
