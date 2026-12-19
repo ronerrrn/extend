@@ -21,6 +21,11 @@ async function init(m) {
   await scene.loadFile(path.join(__dirname,'workload.html'))
   scene.setBounds(m.bounds)
   scene.showInactive()
+  if (m.scenes==='unpaired') {
+    await source('setScene("pattern")')
+    await wait(2400)
+    return process.send({type:'unpaired'})
+  }
   if (scenes.includes('video')) {
     const file=path.join(cache,'motion18.webm')
     if (!fs.existsSync(file)) {

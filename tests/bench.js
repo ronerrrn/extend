@@ -52,6 +52,16 @@ const diff = (obj,ref,k)=>obj?.[k]-ref?.[k]
 const round = x => Number.isFinite(x) ? +x.toFixed(2) : null
 async function step(m) {
   if (m.error) throw Error(m.error)
+  if (m.type==='unpaired') {
+    const capturing=await desktop('Boolean(sender.track && sender.track.readyState==="live")')
+    const initial=cpu()
+    await wait(Number(arg('duration')||10)*1000)
+    const usage=load(initial,cpu())
+    const summary={capturing,cpu:round(usage.total)}
+    console.log('unpaired',JSON.stringify(summary))
+    fs.writeFileSync(file,JSON.stringify([{name:'unpaired',summary}],null,2))
+    return finish(0)
+  }
   if (m.type==='begin') {
     last = await sample()
     child.send({type:'measure'})
@@ -66,6 +76,7 @@ async function step(m) {
     capture:diff(end.src,last.src,'frames')/seconds, encode:encoded/seconds, sent:delta('framesSent')/seconds,
     ...m.rx, mbps:delta('bytesSent')*8/1e6/seconds, encodeMs:delta('totalEncodeTime')*1000/encoded,
     txQueueMs:delta('totalPacketSendDelay')*1000/delta('packetsSent'), quality:end.out.qualityLimitationReason,
+    qp:delta('qpSum')/encoded, rttMs:end.rtt*1000,
     cpu:load(last.cpu,end.cpu).total, ...load(last.cpu,end.cpu)
   }
   const numbers = Object.fromEntries(Object.entries(summary).map(([k,v])=>[k,typeof v==='string'?v:round(v)]))
