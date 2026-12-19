@@ -3,9 +3,10 @@ param([switch]$Install)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $cache = Join-Path $root '.cache'
-$zip = Join-Path $cache 'vdd.zip'
-$release = 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip'
-$digest = '9238068c6288e05445381e7bfb111d71e1a554d44f5f9293d5156d181c83c066'
+$zip = Join-Path $cache 'v25.zip'
+# Despite the archive name, the INF targets NTamd64.
+$release = 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/25.7.23/VirtualDisplayDriver-x86.Driver.Only.zip'
+$digest = 'e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a'
 if (-not [Environment]::Is64BitProcess) { throw 'Use x64 PowerShell.' }
 if (!$Install) {
     New-Item -ItemType Directory -Force $cache | Out-Null
@@ -26,12 +27,18 @@ try {
         throw 'Virtual Display Driver already present. No changes made.'
     }
     # Extract the pinned release afresh, without using any other files from the checkout.
-    $dir = Join-Path $env:TEMP ('Extend-' + [guid]::NewGuid())
-    Expand-Archive -LiteralPath $zip -DestinationPath $dir
+    $temp = Join-Path $env:TEMP ('Extend-' + [guid]::NewGuid())
+    Expand-Archive -LiteralPath $zip -DestinationPath $temp
+    $dir = Join-Path $temp 'VirtualDisplayDriver'
     $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $dir 'MttVDD.cat')
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') {
         throw 'Invalid SignPath Foundation catalog.'
     }
+    $settings = 'C:\VirtualDisplayDriver'
+    if (Test-Path -LiteralPath $settings) { throw 'Existing driver configuration found. Refusing to overwrite.' }
+    $config = [xml](Get-Content -LiteralPath (Join-Path $dir 'vdd_settings.xml') -Raw)
+    $config.vdd_settings.resolutions.InnerXml = '<resolution><width>1920</width><height>1080</height><refresh_rate>60</refresh_rate></resolution><resolution><width>1600</width><height>900</height><refresh_rate>60</refresh_rate></resolution><resolution><width>1280</width><height>720</height><refresh_rate>60</refresh_rate></resolution>'
+    $config.vdd_settings.global.InnerXml = '<g_refresh_rate>60</g_refresh_rate>'
     Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
@@ -79,7 +86,15 @@ public static class VddSetup {
     }
 }
 '@
-    if ([VddSetup]::Install((Join-Path $dir 'MttVDD.inf'))) {
+    New-Item -ItemType Directory -Path $settings | Out-Null
+    $config.Save("$settings\vdd_settings.xml")
+    try { $restart = [VddSetup]::Install((Join-Path $dir 'MttVDD.inf')) }
+    catch {
+        Remove-Item -LiteralPath "$settings\vdd_settings.xml"
+        [IO.Directory]::Delete($settings)
+        throw
+    }
+    if ($restart) {
         Write-Host 'Windows requires a restart.'
         Read-Host 'Enter to close'
     }
@@ -93,5 +108,6 @@ public static class VddSetup {
             Remove-Item -LiteralPath (Join-Path $dir $name) -ErrorAction SilentlyContinue
         }
         [IO.Directory]::Delete($dir)
+        [IO.Directory]::Delete($temp)
     }
 }
