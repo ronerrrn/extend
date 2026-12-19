@@ -6,28 +6,38 @@ class Sender {
   }
   async start(config) {
     this.config = config
-    const track = await captureVirtual(config)
-    this.track = track
-    track.onended = () => this.report('ended')
   }
   disconnect() {
+    this.id = null
     clearInterval(this.interval)
     this.pc?.close()
     this.pc = null
+    this.track?.stop()
+    this.track = null
     this.info(null)
   }
   stop() {
+    this.config = null
     this.disconnect()
-    this.track?.stop()
-    this.track = null
   }
   async signal({ type, id, sdp }) {
     if (type !== 'join' && id !== this.id) return
     if (type === 'leave') return this.disconnect()
     if (type === 'answer') return this.pc?.setRemoteDescription({ type, sdp })
-    if (type !== 'join' || !this.track) return
+    if (type !== 'join' || !this.config) return
     this.disconnect()
     this.id = id
+    // Capture only while a paired receiver needs frames. A late permission
+    // result must never leak a live track into the next connection.
+    let track
+    try { track = await captureVirtual(this.config) }
+    catch (e) {
+      if (this.id===id) this.report('ended')
+      return
+    }
+    if (id!==this.id) { track.stop(); return }
+    this.track=track
+    track.onended=()=>{ if (this.id===id) this.report('ended') }
     const pc = this.pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
     pc.onconnectionstatechange = () => {
       if (pc !== this.pc) return
