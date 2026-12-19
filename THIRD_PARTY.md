@@ -6,6 +6,7 @@
 |---|---|
 | Virtual Display Driver, релиз 25.7.23 | [VirtualDrivers](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23), [MIT](https://github.com/VirtualDrivers/Virtual-Display-Driver/blob/master/LICENSE). Отдельно устанавливаемый UMDF/IddCx-драйвер. В dist его бинарные файлы не входят. |
 | Electron 45.8.2 | [Проект Electron](https://github.com/electron/electron), MIT. Файлы LICENSE и LICENSES.chromium.html поставляются рядом с Extend.exe. Включает Chromium, Node.js, WebRTC и их зависимости. |
+| NVIDIA Management Library | [NVML](https://docs.nvidia.com/deploy/nvml-api/), компонент установленного драйвера NVIDIA с его лицензией. Собственный модуль `build/gpu.exe` читает счётчики через системную DLL. Библиотека и SDK NVIDIA в сборку не входят. Для работы без диагностики GPU эта библиотека не нужна. |
 | ws 8.23.4 | [websockets/ws](https://github.com/websockets/ws), MIT. Уведомление в resources/app/node_modules/ws/LICENSE. |
 | js-sha256 1.1.0 | [emn178/js-sha256](https://github.com/emn178/js-sha256), MIT. Уведомление в resources/app/node_modules/js-sha256/LICENSE.txt. Используется браузерный модуль HMAC, на хосте используется node:crypto. |
 | qrcode-generator 2.0.4 | [kazuhikoarase/qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT. Код генерируется локально. Уведомление ниже и в заголовке dist/qrcode.js. |
