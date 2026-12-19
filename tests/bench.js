@@ -29,7 +29,7 @@ function cpu() {
 }
 function load(a,b) {
   const divide = (b.time-a.time)*cpuCount/100000
-  const byType = Object.fromEntries(Object.keys(a.values).map(k=>[k,(b.values[k]-a.values[k])/divide]))
+  const byType = Object.fromEntries(Object.keys(a.values).map(k=>[k,Math.max(0,b.values[k]-a.values[k])/divide]))
   return { ...byType, total:Object.values(byType).reduce((x,y)=>x+y,0) }
 }
 async function hostStats() {

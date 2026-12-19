@@ -9,7 +9,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve,ms))
 
 async function controller(show = true) {
   const win = new BrowserWindow({
-    title: 'Extend', width: 880, height: 660, minWidth: 800, minHeight: 610,
+    title: 'Extend', width: 900, height: 718, minWidth: 800, minHeight: 610,
     useContentSize:true, backgroundColor:'#101010', show:false, autoHideMenuBar:true,
     webPreferences: {
       preload:path.join(__dirname,'preload.js'), sandbox:true, contextIsolation:true,
@@ -118,8 +118,8 @@ async function controller(show = true) {
   listen('reset',()=>server?.reset())
   listen('settings',()=>shell.openExternal('ms-settings:display'))
   listen('inspect',value=>{ panelOpen=value===true; updateInspection() })
-  win.on('minimize',updateInspection)
-  win.on('restore',updateInspection)
+  win.on('minimize',()=>{ emit({type:'paused',value:true}); updateInspection() })
+  win.on('restore',()=>{ emit({type:'paused',value:false}); updateInspection() })
   function topology() {
     if (!active) return
     try {

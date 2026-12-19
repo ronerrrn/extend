@@ -49,10 +49,18 @@
 <label>Локальная сеть<select id="ip"></select></label>
 </div>
 <footer>
-<div><span>Кадры/с</span><strong id="rate">—</strong></div>
+<div><span>Кодирование, FPS</span><strong id="rate">—</strong></div>
 <div title="Время прохождения пакета туда и обратно. Не включает захват, кодирование и показ."><span>Задержка RTT</span><strong id="rtt">—</strong></div>
 <div><span>Поток</span><strong id="bitrate">—</strong></div>
 <div><span>Кодек</span><strong id="codec">—</strong></div>
 </footer>
-<script src="capture.js"></script><script src="sender.js"></script><script src="ui.js"></script>
+<details id="diagnostics">
+<summary>Диагностика <span id="summary"></span></summary>
+<div id="metrics"></div>
+<p>RTT измеряет путь пакета туда и обратно. Полную задержку изображения можно измерить по двум экранам с помощью таймера из README.</p>
+<p>Потери, пропуски и фризы считаются с начала соединения. Паузы на статичном рабочем столе могут попасть в счётчик фризов.</p>
+<p>¹ Загрузка всей видеокарты NVIDIA и её блока кодирования. Проверка сеанса NVENC привязана к процессу Extend.</p>
+</details>
+<script src="capture.js"></script><script src="metrics.js"></script><script src="sender.js"></script>
+<script src="panel.js"></script><script src="ui.js"></script>
 </body></html>

@@ -1,12 +1,20 @@
 const $ = s=>document.querySelector(s)
 const api = window.extend
+const panel = createPanel(api)
 let running = false, busy = false, until = 0, software = false
+let countdown
+function write(selector,value) {
+  const element=$(selector)
+  if (element.textContent!==value) element.textContent=value
+}
 const sender = new Sender((...args)=>api.report(...args), stats=>{
-  $('#rate').textContent = stats ? stats.fps.toFixed(1) : '—'
-  $('#rtt').textContent = stats?.rtt != null ? Math.round(stats.rtt)+' мс' : '—'
-  $('#bitrate').textContent = stats ? stats.mbps.toFixed(1)+' Мбит/с' : '—'
-  $('#codec').textContent = stats?.codec || '—'
-  $('#codec').title = stats?.width ? stats.encoder+' · '+stats.width+' × '+stats.height : ''
+  write('#rate',stats?.fps?.toFixed(1) ?? '—')
+  write('#rtt',stats?.rtt != null ? Math.round(stats.rtt)+' мс' : '—')
+  write('#bitrate',stats?.mbps!=null ? stats.mbps.toFixed(1)+' Мбит/с' : '—')
+  write('#codec',stats?.codec || '—')
+  const title=stats?.width ? (stats.encoder||'')+' · '+stats.width+' × '+stats.height : ''
+  if ($('#codec').title!==title) $('#codec').title=title
+  panel.tx(stats)
 })
 function error(message='') {
   $('#error').hidden = !message
@@ -19,6 +27,8 @@ function controls() {
   for (const select of document.querySelectorAll('select')) select.disabled = busy || running
 }
 function page(id) {
+  clearInterval(countdown)
+  if (id==='invite') countdown=setInterval(tick,1000)
   for (const child of $('aside').children) child.hidden = child.id !== id
   if (id !== 'invite') {
     $('#qr').removeAttribute('src')
@@ -36,8 +46,13 @@ function tick() {
   const t = Math.max(0,Math.ceil((until-Date.now())/1000))
   $('#time').textContent = Math.floor(t/60)+':'+String(t%60).padStart(2,'0')
 }
-setInterval(tick,1000)
 api.events(msg=>{
+  if (msg.type === 'resources') return panel.system(msg.data)
+  if (msg.type === 'paused') { sender.paused=msg.value; return }
+  if (msg.type === 'signal' && msg.signal.type==='metrics') {
+    if (msg.signal.id===sender.id) panel.rx(msg.signal.data)
+    return
+  }
   if (msg.type === 'release') {
     sender.stop()
     api.report('released')

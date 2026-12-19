@@ -9,7 +9,7 @@ class Sender {
   }
   disconnect() {
     this.id = null
-    clearInterval(this.interval)
+    clearTimeout(this.timer)
     this.pc?.close()
     this.pc = null
     this.track?.stop()
@@ -68,23 +68,17 @@ class Sender {
     if (this.pc !== pc) return
     this.report('offer', id, pc.localDescription.sdp)
     let last
-    this.interval = setInterval(async () => {
-      const stats = await pc.getStats()
-      if (this.pc !== pc) return
-      const values = Array.from(stats.values())
-      const out = values.find(s => s.type === 'outbound-rtp' && s.kind === 'video')
-      if (!out) return
-      const pair = values.find(s => s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated)
-      const codec = stats.get(out.codecId)?.mimeType?.split('/')[1]
-      const dt = last ? (out.timestamp - last.timestamp)/1000 : 0
-      if (dt > 0) this.info({
-        fps: (out.framesEncoded - last.framesEncoded)/dt,
-        mbps: (out.bytesSent-last.bytesSent)*8/dt/1e6,
-        rtt: pair?.currentRoundTripTime == null ? null : pair.currentRoundTripTime*1000,
-        encoder: out.encoderImplementation, hardware: out.powerEfficientEncoder, codec,
-        width: out.frameWidth, height: out.frameHeight
-      })
-      last = out
-    }, 1000)
+    const poll=async()=>{
+      if (this.pc!==pc) return
+      try {
+        if (!this.paused) {
+          const current=Metrics.readTx(await pc.getStats(),last)
+          if (this.pc!==pc) return
+          if (current) { this.info(current.data); last=current }
+        } else last=null
+      } catch { /* Stats are optional and must not interrupt streaming. */ }
+      if (this.pc===pc) this.timer=setTimeout(poll,1000)
+    }
+    poll()
   }
 }

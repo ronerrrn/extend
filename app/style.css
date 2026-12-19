@@ -49,4 +49,15 @@ footer{padding-bottom:10px}footer strong{display:block;margin-top:5px;font-weigh
 @keyframes appear{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 @media(max-height:640px){header{height:65px}.top{margin:16px 0}.controls,footer{padding:15px 0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+body{scrollbar-gutter:stable}html{scrollbar-width:thin;scrollbar-color:#555 transparent}
+details{margin-top:8px;border-top:1px solid var(--line);padding-bottom:18px;font-variant-numeric:tabular-nums;user-select:text}
+summary{padding:15px 0;font-weight:600;cursor:pointer;user-select:none}
+summary::marker{color:#999}summary span{color:var(--muted);font-size:13px;font-weight:400;float:right}
+#metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:6px 0 14px}
+#metrics h3{margin:0 0 12px;font-size:15px;font-weight:600}
+#metrics dl{margin:0;padding:16px;background:#191919;border-radius:12px}
+#metrics dl div{display:flex;justify-content:space-between;gap:4px;padding:5px 0;align-items:baseline;font-size:13px}
+#metrics dt{color:#b4b4b4}#metrics dd{margin:0;text-align:right}
+#metrics div.long{display:block}#metrics div.long dd{margin-top:4px;text-align:left;overflow-wrap:anywhere}
+details p{font-size:12px;margin:4px 0}
 

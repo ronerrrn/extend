@@ -38,6 +38,11 @@ async function run() {
   await wait(400)
   const server = control.server
   const url = server.origin+'/#'+server.pair.code
+  if (process.argv.includes('--panel')) {
+    if (!require('node:fs').existsSync('.cache')) fs.mkdirSync('.cache')
+    win.showInactive()
+    await desktop('$("#diagnostics").open=true')
+  }
   if (process.argv.includes('--preview')) {
     await wait(300); const preview = await win.webContents.capturePage()
     fs.writeFileSync('.cache/preview.png',preview.toPNG())
@@ -59,6 +64,15 @@ async function run() {
   const results = await browser('('+measure.toString()+')(document.querySelector("video"),'+seconds+')')
   console.log('WebRTC',results)
   console.log('Stats',await desktop('[document.querySelector("footer").innerText,$("#codec").title]'))
+  if (process.argv.includes('--panel')) {
+    const data=await desktop('document.querySelector("#metrics").innerText')
+    console.log(data)
+    if (!/Декодирование\s+[\d.]+ FPS/.test(data) || !/CPU Extend\s+[\d.]+%/.test(data))
+      throw Error('Missing local or receiver metrics')
+    fs.writeFileSync('.cache/panel.png',(await win.webContents.capturePage()).toPNG())
+    await desktop('$("#diagnostics").open=false')
+    await until(()=>!server.inspecting)
+  }
   if (results.fps < 5 || results.invalid > 2) throw Error('Unexpected image')
   const id = server.peer.id
   server.drop()

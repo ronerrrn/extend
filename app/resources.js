@@ -25,7 +25,7 @@ function monitorResources(report) {
     for (const p of procs) {
       if (p.type==='GPU') gpuProcess=p.pid
       const prior=prev?.totals.get(p.pid)
-      if (prior!=null) cpu+=totals.get(p.pid)-prior
+      if (prior!=null && totals.get(p.pid)>=prior) cpu+=totals.get(p.pid)-prior
     }
     if (prev && running) report({cpu:cpu*100000/(time-prev.time)/threads,...gpu})
     prev={totals,time}
