@@ -22,7 +22,7 @@ async function init(m) {
   scene.setBounds(m.bounds)
   scene.showInactive()
   if (scenes.includes('video')) {
-    const file=path.join(cache,'motion.webm')
+    const file=path.join(cache,'motion18.webm')
     if (!fs.existsSync(file)) {
       const fixture=await source('recordClip()')
       fs.writeFileSync(file,Buffer.from(fixture))

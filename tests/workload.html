@@ -26,7 +26,7 @@ async function recordClip(){
         ctx.fillStyle='hsl('+i*43+' 75% 65%)'
         ctx.beginPath();ctx.arc((i*73+(t-start)*(.25+i%4*.12))%1400-60,360+320*Math.sin(i+t/510),10+i%39,0,2*Math.PI);ctx.fill()
       }
-      if(t-start<4800)requestAnimationFrame(draw);else resolve()
+      if(t-start<18000)requestAnimationFrame(draw);else resolve()
     }
     requestAnimationFrame(draw)
   })
@@ -35,7 +35,7 @@ async function recordClip(){
 }
 function prepareClip(){return new Promise((ok,fail)=>{
   video.onloadeddata=()=>ok(true);video.onerror=()=>fail(Error('Clip failed'))
-  video.src='../.cache/motion.webm'
+  video.src='../.cache/motion18.webm'
 })}
 let animation
 async function setScene(name){
