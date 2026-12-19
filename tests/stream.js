@@ -1,9 +1,10 @@
 // An opt-in hardware integration test. Installs nothing and always detaches on exit.
 const { app, BrowserWindow } = require('electron')
-const { controller } = require('../app/controller')
+const appDir = process.argv.includes('--portable') ? '../dist/Extend/resources/app/app' : '../app'
+const { controller } = require(appDir+'/controller')
 const { devices } = require('../app/display')
 const { pattern, measure } = require('./probe')
-require('../app/runtime').configureStreaming(app.commandLine)
+require(appDir+'/runtime').configureStreaming(app.commandLine)
 const fs = require('node:fs')
 const wait = ms => new Promise(resolve=>setTimeout(resolve,ms))
 let control, card, client
