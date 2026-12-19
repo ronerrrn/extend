@@ -1,5 +1,6 @@
 import { sha256 } from './sha.js'
 import { Receiver } from './receiver.js'
+import { diagnostics } from './diagnostics.js'
 
 const $ = s => document.querySelector(s)
 const video = $('video')
@@ -36,7 +37,7 @@ function connect() {
   if (!code && !resume) return show('Введите код из окна Extend на компьютере',true)
   show('Подключение к компьютеру…')
   const s = ws = new WebSocket('ws://'+location.host+'/signal')
-  let id, key
+  let id, key, inspect
   watchdog = setTimeout(reconnect,15000)
   s.onmessage = async event => {
     if (s !== ws) return
@@ -50,8 +51,11 @@ function connect() {
         s.send(JSON.stringify({type:'join',proof:sha256.hmac(secret,'join:'+id)}))
       } else if (msg.type === 'accepted') {
         resume = key
+        inspect = diagnostics(receiver,s,id,key)
         sessionStorage.setItem('extend',key)
         code = ''
+      } else if (msg.type === 'diagnostics') {
+        inspect?.(msg)
       } else if (msg.type === 'offer') {
         if (!key || sha256.hmac(key,'offer:'+id+':'+msg.sdp) !== msg.signature) throw Error()
         const sdp = await receiver.answer(msg.sdp)

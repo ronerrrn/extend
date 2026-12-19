@@ -4,14 +4,16 @@ const path = require('node:path')
 const { WebSocketServer, WebSocket } = require('ws')
 const qr = require('qrcode-generator')
 const { Pairing } = require('./pairing')
+const { Feedback } = require('./feedback')
 const { onLan, lanOffer } = require('./lan')
 
 function assets() {
   const files = {}
-  for (const file of ['index.html','phone.css','client.js','receiver.js']) {
+  for (const file of ['index.html','phone.css','client.js','receiver.js','diagnostics.js']) {
     files[file === 'index.html' ? '/' : '/'+file] = fs.readFileSync(path.join(__dirname,'../phone',file))
   }
   files['/sha.js'] = fs.readFileSync(require.resolve('js-sha256/build/sha256.min.mjs'))
+  files['/metrics.js'] = fs.readFileSync(path.join(__dirname,'metrics.js'))
   return files
 }
 
@@ -97,7 +99,7 @@ class LocalServer {
           if (!this.pair.accept(id,msg.proof)) return ws.close(4003,'Invalid or expired code')
           clearTimeout(timeout)
           this.drop()
-          this.peer = { id, ws, ip, alive:true, stage:'joining' }
+          this.peer = { id, ws, ip, alive:true, stage:'joining', feedback:new Feedback(this.pair.resume,id) }
           this.status({ state:'joining', ip })
           ws.send(JSON.stringify({type:'accepted'}))
           this.send({ type:'join', id })
@@ -106,9 +108,19 @@ class LocalServer {
           /^a=recvonly\r?$/m.test(msg.sdp) && (msg.sdp.match(/^m=/gm)||[]).length === 1) {
           this.peer.stage='answered'
           this.send({ type:'answer', id, sdp:msg.sdp })
+          if (this.inspecting) this.inspect(true)
+        } else if (msg.type==='metrics' && this.peer?.ws===ws && this.peer.stage==='answered') {
+          const data=this.peer.feedback.accept(msg)
+          if (data) this.send({type:'metrics',id,data})
         } else ws.terminate()
       } catch { ws.terminate() }
     })
+  }
+  inspect(active) {
+    this.inspecting=active
+    const p=this.peer
+    if (p?.stage==='answered' && p.ws.readyState===WebSocket.OPEN)
+      p.ws.send(JSON.stringify(p.feedback.subscribe(active)))
   }
   fromSender(type, id, raw) {
     if (!this.peer || id !== this.peer.id) return

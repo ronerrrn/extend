@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, screen, shell, dialog, powerMonitor } = req
 const { devices, locate, bindCapture } = require('./display')
 const { interfaces } = require('./lan')
 const { LocalServer } = require('./server')
+const { monitorResources } = require('./resources')
 const path = require('node:path')
 const fs = require('node:fs')
 const wait = ms => new Promise(resolve => setTimeout(resolve,ms))
@@ -24,6 +25,13 @@ async function controller(show = true) {
   let server, active, nic, owned = false, attaching = false
   let networks = interfaces().catch(()=>[])
   let generation = 0
+  let panelOpen = false, stopProbe
+  function updateInspection() {
+    const enabled = !!(panelOpen && server && !win.isDestroyed() && !win.isMinimized())
+    server?.inspect(enabled)
+    if (enabled && !stopProbe) stopProbe=monitorResources(data=>emit({type:'resources',data}))
+    if (!enabled && stopProbe) { stopProbe(); stopProbe=null }
+  }
   const checkSender = event => {
     if (event.sender !== wc || event.senderFrame !== wc.mainFrame) throw Error('Denied')
   }
@@ -37,6 +45,7 @@ async function controller(show = true) {
     generation++
     active = null
     if (server) { server.close(); server = null }
+    updateInspection()
     if (owned) {
       const current = devices().find(d=>d.vdd && d.active)
       if (current) {
@@ -94,7 +103,7 @@ async function controller(show = true) {
   handle('listen',async()=>{
     if (!active || server) throw Error('Нет доступного дисплея.')
     server = new LocalServer(nic, signal=>emit({type:'signal',signal}), state=>emit({type:'status',...state}))
-    try { await server.start() } catch(e) { stop(); throw e }
+    try { await server.start(); updateInspection() } catch(e) { stop(); throw e }
   })
   handle('stop',stop)
   let closing = false
@@ -108,6 +117,9 @@ async function controller(show = true) {
   })
   listen('reset',()=>server?.reset())
   listen('settings',()=>shell.openExternal('ms-settings:display'))
+  listen('inspect',value=>{ panelOpen=value===true; updateInspection() })
+  win.on('minimize',updateInspection)
+  win.on('restore',updateInspection)
   function topology() {
     if (!active) return
     try {

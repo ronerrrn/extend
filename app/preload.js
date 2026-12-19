@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('extend', {
   stop: () => ipcRenderer.invoke('stop'),
   reset: () => ipcRenderer.send('reset'),
   settings: () => ipcRenderer.send('settings'),
+  inspect: active => ipcRenderer.send('inspect',active),
   report: (...args) => ipcRenderer.send('report',...args),
   events: handler => ipcRenderer.on('event',(_event,data)=>handler(data))
 })
