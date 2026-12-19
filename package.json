@@ -1,0 +1,19 @@
+{
+  "name": "extend-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows virtual display for a single Android browser on LAN",
+  "main": "app/main.js",
+  "scripts": {
+    "driver": "powershell.exe -NoProfile -File scripts/install.ps1",
+    "build": "node scripts/build.js",
+    "start": "npm run build && electron .",
+    "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": { "electron": "45.8.2" },
+  "dependencies": {
+    "js-sha256": "1.1.0",
+    "qrcode-generator": "2.0.4",
+    "ws": "8.23.4"
+  }
+}
