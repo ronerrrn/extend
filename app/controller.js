@@ -56,7 +56,7 @@ async function controller(show = true) {
   handle('init',async()=>{
     const cards = await networks
     const vdd = devices().find(d=>d.vdd)
-    return { ips:cards.map(c=>c.address), display:vdd }
+    return { ips:cards.map(c=>c.address), display:vdd, software:process.argv.includes('--software') }
   })
   handle('attach',async cfg=>{
     if (attaching || owned) throw Error('Экран уже используется.')

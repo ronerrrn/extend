@@ -1,0 +1,85 @@
+// An opt-in hardware integration test. Installs nothing and always detaches on exit.
+const { app, BrowserWindow } = require('electron')
+const { controller } = require('../app/controller')
+const { devices } = require('../app/display')
+const { pattern, measure } = require('./probe')
+if (process.argv.includes('--software')) app.commandLine.appendSwitch('disable-accelerated-video-encode')
+const fs = require('node:fs')
+const wait = ms => new Promise(resolve=>setTimeout(resolve,ms))
+let control, card, client
+async function until(fn, timeout=10000) {
+  const end = Date.now()+timeout
+  do {
+    if (await fn()) return
+    await wait(200)
+  } while (Date.now() < end)
+  throw Error('Timed out: '+fn.toString())
+}
+function log(win,label) {
+  win.webContents.on('console-message',event=>{
+    if (event.level === 'error') console.log(label,event.message.replace(/#[A-Z2-9]{20}/g,''))
+  })
+}
+async function run() {
+  control = await controller(false)
+  const { win } = control; if (process.argv.includes('--preview')) win.showInactive()
+  const desktop = code => win.webContents.executeJavaScript(code,true)
+  log(win,'desktop')
+  await until(()=>desktop('!$("#toggle").disabled'),18000)
+  const res = process.argv.includes('--portrait') ? 3 : process.argv.includes('--software') ? 2 : 0
+  await desktop('$("#resolution").selectedIndex='+res)
+  await desktop('toggle()')
+  console.log('Start',await desktop('[$("#display").textContent,$("#error").textContent]'))
+  if (!control.server) throw Error('Server unavailable')
+  card = await pattern()
+  await wait(400)
+  const server = control.server
+  const url = server.origin+'/#'+server.pair.code
+  if (process.argv.includes('--preview')) {
+    await wait(300); const preview = await win.webContents.capturePage()
+    fs.writeFileSync('.cache/preview.png',preview.toPNG())
+  }
+  const r = card.getBounds(); client = new BrowserWindow({ x:r.x+15,y:r.y+10,width:350,height:180,frame:false,show:false,skipTaskbar:true,focusable:false, webPreferences: { partition:'phone-test',backgroundThrottling:false } })
+  log(client,'client')
+  const browser = code => client.webContents.executeJavaScript(code,true)
+  await client.loadURL(url); client.showInactive()
+  console.log('Receiver',await browser('[typeof RTCPeerConnection,window.isSecureContext,document.querySelector("#message").textContent]'))
+  await until(()=>browser('document.body.classList.contains("live")'),16000)
+  await wait(1800)
+  const seconds = process.argv.includes('--long') ? 60 : 8
+  const results = await browser('('+measure.toString()+')(document.querySelector("video"),'+seconds+')')
+  console.log('WebRTC',results)
+  console.log('Stats',await desktop('[document.querySelector("footer").innerText,$("#codec").title]'))
+  if (results.fps < 5 || results.invalid > 2) throw Error('Unexpected image')
+  const id = server.peer.id
+  server.drop()
+  await until(()=>server.peer && server.peer.id!==id && server.peer.stage==='answered')
+  await until(()=>browser('document.body.classList.contains("live")'))
+  console.log('Reconnect',await browser('('+measure.toString()+')(document.querySelector("video"),2)'))
+  if (process.argv.includes('--preview')) {
+    const image = await win.webContents.capturePage()
+    fs.writeFileSync('.cache/connected.png',image.toPNG())
+  }
+  card.destroy()
+  client.destroy()
+  if (process.argv.includes('--close-window')) win.close()
+  else await desktop('toggle()')
+  if (devices().some(d=>d.vdd && d.active)) throw Error('VDD remained on')
+  console.log('Stopped and detached')
+}
+function finish(code) {
+  try {
+    if (card && !card.isDestroyed()) card.destroy()
+    if (client && !client.isDestroyed()) client.destroy()
+    control?.stop()
+  } finally { app.exit(code) }
+}
+app.whenReady().then(run).then(()=>finish(0)).catch(async e=>{
+  console.error(e.message,control?.server?.peer?.stage)
+  try {
+    if (control) console.log('Desktop:',await control.win.webContents.executeJavaScript('document.querySelector("#error").textContent'))
+    if (client) console.log('Receiver:',await client.webContents.executeJavaScript('document.querySelector("#message").textContent'))
+  } finally { finish(1) }
+})
+setTimeout(()=>finish(2),process.argv.includes('--long') ? 125000 : 65000)
+

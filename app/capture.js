@@ -7,6 +7,6 @@ async function captureVirtual({ width, height, fps }) {
     audio: false
   })
   const track = stream.getVideoTracks()[0]
-  track.contentHint = 'motion'
+  track.contentHint = 'detail'
   return track
 }

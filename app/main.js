@@ -1,6 +1,7 @@
 const { app, dialog } = require('electron')
 const { controller } = require('./controller')
 app.setName('Extend')
+if (process.argv.includes('--software')) app.commandLine.appendSwitch('disable-accelerated-video-encode')
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   let main

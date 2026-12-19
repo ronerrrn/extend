@@ -1,12 +1,12 @@
 const $ = s=>document.querySelector(s)
 const api = window.extend
-let running = false, busy = false, until = 0
+let running = false, busy = false, until = 0, software = false
 const sender = new Sender((...args)=>api.report(...args), stats=>{
   $('#rate').textContent = stats ? stats.fps.toFixed(1) : '—'
   $('#rtt').textContent = stats?.rtt != null ? Math.round(stats.rtt)+' мс' : '—'
   $('#bitrate').textContent = stats ? stats.mbps.toFixed(1)+' Мбит/с' : '—'
   $('#codec').textContent = stats?.codec || '—'
-  $('#codec').title = stats?.encoder || ''
+  $('#codec').title = stats?.width ? stats.encoder+' · '+stats.width+' × '+stats.height : ''
 })
 function error(message='') {
   $('#error').hidden = !message
@@ -81,7 +81,7 @@ async function toggle() {
       idle()
     } else {
       const [width,height] = $('#resolution').value.split(' × ').map(Number)
-      const config = {width,height,fps:+$('#fps').value,mbps:+$('#quality').value,ip:$('#ip').value}
+      const config = {width,height,fps:+$('#fps').value,mbps:+$('#quality').value,ip:$('#ip').value,software}
       const state = await api.attach(config)
       await sender.start(config)
       await api.listen()
@@ -99,7 +99,9 @@ async function toggle() {
 $('#toggle').onclick = toggle
 $('#settings').onclick = ()=>api.settings()
 for (const el of document.querySelectorAll('.new')) el.onclick=()=>api.reset()
-api.init().then(({ips,display})=>{
+api.init().then(({ips,display,software:cpu})=>{
+  software = cpu
+  if (cpu) $('#fps').value = '30'
   for (const ip of ips) $('#ip').add(new Option(ip,ip))
   if (!ips.length) error('Подключите ПК к локальной сети Ethernet или Wi-Fi и откройте Extend заново.')
   $('#display').textContent = !display ? 'Требуется драйвер MttVDD' : display.active ? 'Монитор активен в Windows' : 'Монитор отключён'

@@ -38,6 +38,9 @@ class Sender {
       direction: 'sendonly', streams: [new MediaStream([this.track])],
       sendEncodings: [{ maxBitrate: this.config.mbps * 1000000, maxFramerate: this.config.fps }]
     })
+    const params = tx.sender.getParameters()
+    params.degradationPreference = 'maintain-resolution'
+    await tx.sender.setParameters(params)
     const codecs = RTCRtpSender.getCapabilities('video').codecs
     const priority = this.config.software ? 'video/VP8' : 'video/H264'
     if (tx.setCodecPreferences) {
