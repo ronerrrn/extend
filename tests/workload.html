@@ -1,0 +1,56 @@
+<!doctype html><meta charset="utf-8"><title>Extend benchmark</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e6e9ed;color:#262830;font:17px/1.6 "Segoe UI";overflow:hidden}
+main{width:85%;max-width:1100px;margin:0 auto}p{padding:10px 20px;background:white;border-left:4px solid #576683}
+video,iframe{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;border:0}
+</style>
+<main></main><video hidden loop muted></video><iframe hidden></iframe>
+<script>
+document.querySelector('main').innerHTML=Array.from({length:200},(_,i)=>
+  '<p><b>Extend / '+i+'</b>  ·  0123456789 · abcdefghijklmnopqrstuvwxyz<br>Интервалы между кадрами и читаемость мелкого текста при прокрутке.</p>').join('')
+const video=document.querySelector('video'), pattern=document.querySelector('iframe')
+async function recordClip(){
+  const c=document.createElement('canvas')
+  c.width=1280;c.height=720
+  const ctx=c.getContext('2d')
+  const stream=c.captureStream(60), parts=[]
+  const rec=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8',videoBitsPerSecond:6500000})
+  rec.ondataavailable=e=>parts.push(e.data)
+  const done=new Promise(resolve=>rec.onstop=resolve)
+  rec.start()
+  const start=performance.now()
+  await new Promise(resolve=>{
+    function draw(t) {
+      ctx.fillStyle='#192735';ctx.fillRect(0,0,1280,720)
+      for(let i=0;i<120;i++){
+        ctx.fillStyle='hsl('+i*43+' 75% 65%)'
+        ctx.beginPath();ctx.arc((i*73+(t-start)*(.25+i%4*.12))%1400-60,360+320*Math.sin(i+t/510),10+i%39,0,2*Math.PI);ctx.fill()
+      }
+      if(t-start<4800)requestAnimationFrame(draw);else resolve()
+    }
+    requestAnimationFrame(draw)
+  })
+  rec.stop();await done
+  return new Uint8Array(await new Blob(parts).arrayBuffer())
+}
+function prepareClip(){return new Promise((ok,fail)=>{
+  video.onloadeddata=()=>ok(true);video.onerror=()=>fail(Error('Clip failed'))
+  video.src='../.cache/motion.webm'
+})}
+let animation
+async function setScene(name){
+  cancelAnimationFrame(animation)
+  scrollTo(0,0)
+  video.pause()
+  video.hidden=name!=='video'
+  pattern.hidden=name!=='pattern'
+  pattern.src=pattern.hidden?'about:blank':'pattern.html'
+  if (name==='video') { video.currentTime=0; await video.play() }
+  if (name==='scroll') {
+    const t=performance.now()
+    function step(now){scrollTo(0,Math.floor((now-t)*1.3)%14000);animation=requestAnimationFrame(step)}
+    animation=requestAnimationFrame(step)
+  }
+  return true
+}
+</script>
