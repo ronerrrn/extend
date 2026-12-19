@@ -82,6 +82,7 @@ async function run() {
     await wait(200)
   }
   await desktop('$("#resolution").selectedIndex='+ (process.argv.includes('--portrait') ? 3 : 0))
+  if(arg('trial')) await desktop('('+trial.toString()+')('+JSON.stringify(arg('trial'))+')')
   await desktop('toggle()')
   if (!control.server) throw Error(await desktop('$("#error").textContent'))
   console.log('Host PID',process.pid,'CPU threads',cpuCount,'refresh',locate().hz)
@@ -107,10 +108,24 @@ async function finish(code) {
     if (child?.connected) child.send({type:'quit'})
     if (control?.server) await desktop('toggle()')
     if (arg('trace') && await contentTracing.getTraceBufferUsage().catch(()=>null))
-      await contentTracing.stopRecording(path.join(cache,label+'-trace.json'))
+      await contentTracing.stopRecording(path.join(cache,label+'.perfetto-trace'))
   } catch(e) { console.error(e.message); code=1 }
   finally { control?.stop(); app.exit(code) }
 }
 function fail(e) { console.error(e.message); finish(1) }
 setTimeout(()=>fail(Error('Timeout')), (Number(arg('long')||0)+Number(arg('duration')||10)*8+80)*1000)
 app.whenReady().then(run).catch(fail)
+
+// Bench-only overrides. The production renderer never sees these switches.
+function trial(options) {
+  const saved = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices)
+  navigator.mediaDevices.getDisplayMedia = constraints=>{
+    if(options.includes('oversample')) constraints.video.frameRate={ideal:64,max:64}
+    return saved(constraints)
+  }
+  const original=RTCPeerConnection.prototype.setRemoteDescription
+  RTCPeerConnection.prototype.setRemoteDescription=function(desc){
+    if (options.includes('startup')) desc.sdp=desc.sdp.replace(/^(a=fmtp:\d+ .*profile-level-id=[^\r\n]*)/gm,'$1;x-google-start-bitrate=10000')
+    return original.call(this,desc)
+  }
+}
