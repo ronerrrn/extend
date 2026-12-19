@@ -7,6 +7,7 @@ const fs = require('node:fs')
 const { controller } = process.argv.includes('--reference')
   ? require('../.cache/reference/app/controller') : require('../app/controller')
 const { devices, locate } = require('../app/display')
+if (!process.argv.includes('--reference')) require('../app/runtime').configureStreaming(app.commandLine)
 const wait = ms => new Promise(resolve=>setTimeout(resolve,ms))
 const arg = key => process.argv.find(s=>s.startsWith('--'+key+'='))?.split('=')[1]
 const label = arg('label') || 'run'
