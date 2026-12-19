@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><video muted></video>
+<script src="../app/capture.js"></script>
+<script>
+captureVirtual({width:1920,height:1080,fps:60}).then(t=>{
+  document.querySelector('video').srcObject = new MediaStream([t])
+}).catch(e=>console.error(e.message))
+</script>

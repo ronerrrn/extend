@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8">
+<style>body{margin:0;overflow:hidden}canvas{width:100vw;height:100vh}</style>
+<canvas width="1920" height="1080"></canvas>
+<script>
+const ctx = document.querySelector('canvas').getContext('2d')
+function frame() {
+  const now = Date.now()
+  ctx.fillStyle = '#283955'
+  ctx.fillRect(0,0,1920,1080)
+  for(let i=0;i<16;i++){
+    ctx.fillStyle = i % 2 ? '#f49a46' : '#269d9b'
+    ctx.fillRect((now+i*120)%1920,0,70,1080)
+  }
+  ctx.fillStyle = '#ed174c'
+  ctx.fillRect(0,360,240,360)
+  ctx.fillStyle = '#29dc50'
+  ctx.fillRect(1680,360,240,360)
+  for(let i=0;i<24;i++){
+    ctx.fillStyle = now & (1<<i) ? '#fff' : '#000'
+    ctx.fillRect(240+i*60,360,60,360)
+  }
+  requestAnimationFrame(frame)
+}
+frame()
+</script>
