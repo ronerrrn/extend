@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Extend · Замер задержки</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;display:flex;align-items:center;height:100vh;background:#101010;color:#fafafa;font:2vw "Segoe UI",sans-serif}
+section{width:50%;text-align:center;padding:2vw}
+section+section{border-left:1px dashed #999}
+output{display:block;font:10vw Consolas,monospace;font-variant-numeric:tabular-nums}
+div{height:3vh;margin:2vh 0;background:#333}
+i{display:block;height:100%;width:100%;transform-origin:left;background:#fff}
+</style></head>
+<body>
+<section>Основной экран · мс<output></output><div><i></i></div></section>
+<section>Телефон · мс<output></output><div><i></i></div></section>
+<script>
+const values = document.querySelectorAll('output')
+const bars = document.querySelectorAll('i')
+function tick(t) {
+  const ms = Math.floor(t)%100000
+  for (const value of values) value.textContent = String(ms).padStart(5,'0')
+  for (const bar of bars) bar.style.transform = 'scaleX('+(ms%1000)/1000+')'
+  requestAnimationFrame(tick)
+}
+requestAnimationFrame(tick)
+</script></body></html>

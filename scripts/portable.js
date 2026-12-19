@@ -20,7 +20,7 @@ for (const name of ['ws','qrcode-generator','js-sha256']) {
     copy(path.join(dir,file),path.join(app,dir,file))
   }
 }
-for (const file of ['scripts/install.ps1','README.md','THIRD_PARTY.md']) {
+for (const file of ['scripts/install.ps1','tests/latency.html','README.md','THIRD_PARTY.md']) {
   if (fs.existsSync(file)) copy(file,path.join(output,file))
 }
 fs.writeFileSync(path.join(output,'Software.cmd'),'@echo off\r\nstart "" "%~dp0Extend.exe" --software\r\n')
