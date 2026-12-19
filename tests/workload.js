@@ -72,10 +72,19 @@ async function observe(ms) {
   const read=async()=>Array.from((await window.peer.getStats()).values()).find(x=>x.type==='inbound-rtp' && x.kind==='video')
   const a=await read()
   const q=video.getVideoPlaybackQuality()
-  const times=[]
-  let handle
+  const times=[], pauses=[]
+  let handle, last
   function frame(t,meta) {
     times.push(meta.presentationTime)
+    if (last && meta.presentationTime-last.presentationTime>50) {
+      // Only consecutive presentations can reliably identify a gap upstream.
+      // Store deltas, never raw RTP timestamps or the image.
+      const delta=key=>Number.isFinite(meta[key]-last[key])?Math.round(meta[key]-last[key]):null
+      pauses.push({at:Date.now(),present:delta('presentationTime'),frames:delta('presentedFrames'),
+        capture:delta('captureTime'),receive:delta('receiveTime'),
+        rtpMs:delta('rtpTimestamp')==null?null:Math.round(((meta.rtpTimestamp-last.rtpTimestamp)>>>0)/90)})
+    }
+    last=meta
     handle=video.requestVideoFrameCallback(frame)
   }
   handle=video.requestVideoFrameCallback(frame)
@@ -93,7 +102,7 @@ async function observe(ms) {
     freezes:d('freezeCount'),freezeMs:d('totalFreezesDuration')*1000,lost:d('packetsLost'),
     jitterMs:b.jitter*1000, bufferMs:1000*d('jitterBufferDelay')/d('jitterBufferEmittedCount'),
     decodeMs:1000*d('totalDecodeTime')/d('framesDecoded'),width:b.frameWidth,height:b.frameHeight
-  }, raw:{a,b}}
+  }, raw:{a,b,pauses}}
 }
 async function run(m) {
   if (m.type==='quit') return app.exit()
@@ -103,6 +112,10 @@ async function run(m) {
   const stats=rx('('+observe.toString()+')('+secs*1000+')')
   const stamps=name==='pattern' ? await rx('('+measure.toString()+')(document.querySelector("video"),'+secs+')') : {}
   const report=await stats
+  if (name==='pattern') {
+    const subframe=scene.webContents.mainFrame.frames[0]
+    if (subframe) report.raw.sourceGaps=await subframe.executeJavaScript('window.sourceGaps')
+  }
   Object.assign(report.rx,stamps)
   process.send({type:'result',name,...report})
 }

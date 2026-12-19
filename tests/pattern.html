@@ -3,8 +3,12 @@
 <canvas width="1920" height="1080"></canvas>
 <script>
 const ctx = document.querySelector('canvas').getContext('2d')
+window.sourceGaps=[]
+let previousTime
 function frame() {
   const now = Date.now()
+  if (now-previousTime>50) window.sourceGaps.push({at:now,ms:now-previousTime})
+  previousTime=now
   ctx.fillStyle = '#283955'
   ctx.fillRect(0,0,1920,1080)
   for(let i=0;i<16;i++){
