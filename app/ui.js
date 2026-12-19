@@ -38,6 +38,11 @@ function tick() {
 }
 setInterval(tick,1000)
 api.events(msg=>{
+  if (msg.type === 'release') {
+    sender.stop()
+    api.report('released')
+    return
+  }
   if (msg.type === 'error') {
     sender.stop()
     running=busy=false

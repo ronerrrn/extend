@@ -97,7 +97,12 @@ async function controller(show = true) {
     try { await server.start() } catch(e) { stop(); throw e }
   })
   handle('stop',stop)
+  let closing = false
   listen('report',(type,id,raw)=>{
+    if (closing) {
+      if (type === 'released') setTimeout(()=>{ if (!win.isDestroyed()) win.destroy() },220)
+      return
+    }
     if (type === 'ended') return fail('Захват остановлен Windows. Запустите экран снова.')
     try { server?.fromSender(type,id,raw) } catch(e) { fail(e.message) }
   })
@@ -116,8 +121,20 @@ async function controller(show = true) {
   screen.on('display-added',topology)
   screen.on('display-metrics-changed',topology)
   powerMonitor.on('lock-screen',()=>{ if (active) fail('Сеанс завершён при блокировке Windows.') })
-  wc.on('render-process-gone',()=>win.close())
-  win.on('close',()=>{
+  wc.on('render-process-gone',()=>win.destroy())
+  win.on('close',e=>{
+    if (!owned || wc.isDestroyed()) return
+    e.preventDefault()
+    if (closing) return
+    closing = true
+    // Drop the peer and wait for the renderer to release its capture track first.
+    generation++
+    active = null
+    if (server) { server.close(); server = null }
+    emit({type:'release'})
+    setTimeout(()=>{ if (!win.isDestroyed()) win.destroy() },1500)
+  })
+  win.on('closed',()=>{
     try { stop() }
     catch (e) {
       if (show) dialog.showErrorBox('Extend','Проверьте виртуальный экран в параметрах Windows.\n'+e.message)
