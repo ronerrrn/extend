@@ -118,6 +118,59 @@ class WebRtcStatsCalculatorTest {
     }
 
     @Test
+    fun handlesMissingNegativeNonFiniteAndOversizedDecoderSafely() {
+        val calc = WebRtcStatsCalculator()
+        val longDecoder = "c2.qti.avc.decoder." + "x".repeat(200)
+
+        calc.update(
+            RawWebRtcStatsSample(
+                inboundId = "s1",
+                timestampMs = 5000.0,
+                framesDecoded = 50,
+                framesRendered = 50,
+                bytesReceived = 500_000,
+                totalDecodeTimeSec = 0.2,
+                jitterSec = Double.NaN,
+                currentRoundTripTimeSec = Double.POSITIVE_INFINITY,
+                decoderImplementation = longDecoder,
+            ),
+        )
+
+        // Decreasing timestamp or counters must yield null interval ratios rather than negative values
+        val regressed = calc.update(
+            RawWebRtcStatsSample(
+                inboundId = "s1",
+                timestampMs = 5000.0, // dt = 0
+                framesDecoded = 40, // decreased
+                framesRendered = 40,
+                bytesReceived = 400_000,
+                totalDecodeTimeSec = 0.1,
+                jitterSec = -0.5,
+                packetsLost = -3,
+                framesDropped = -1,
+                freezeCount = -2,
+                totalFreezesDurationSec = Double.NaN,
+                decoderImplementation = longDecoder,
+            ),
+        )
+
+        assertNull(regressed.decodeFps)
+        assertNull(regressed.renderFps)
+        assertNull(regressed.bitrateMbps)
+        assertNull(regressed.decodeTimeMs)
+        assertNull(regressed.jitterMs)
+        assertNull(regressed.packetsLost)
+        assertNull(regressed.framesDropped)
+        assertNull(regressed.freezeCount)
+        assertNull(regressed.totalFreezeDurationMs)
+        assertEquals(128, regressed.decoderImplementation!!.length)
+        assertEquals(DecoderType.HARDWARE, regressed.decoderType)
+
+        val json = WebRtcStatsCalculator.toDesktopFeedbackJson(regressed)
+        assertTrue(json.length <= 1500)
+    }
+
+    @Test
     fun classifiesHardwareAndSoftwareDecodersAccurately() {
         assertEquals(DecoderType.HARDWARE, WebRtcStatsCalculator.classifyDecoder("c2.qti.avc.decoder", null))
         assertEquals(DecoderType.HARDWARE, WebRtcStatsCalculator.classifyDecoder("c2.exynos.h264.decoder", null))

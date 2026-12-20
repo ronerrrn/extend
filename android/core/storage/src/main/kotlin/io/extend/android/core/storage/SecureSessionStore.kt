@@ -25,6 +25,7 @@ class SecureSessionStore(context: Context) {
             runCatching {
                 val cipher = Cipher.getInstance(TRANSFORMATION)
                 cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+                cipher.updateAAD(endpoint.hostPort.toByteArray(Charsets.UTF_8))
                 val iv = cipher.iv
                 val encrypted = cipher.doFinal(resumeKey.toByteArray(Charsets.UTF_8))
                 val packed = ByteArray(1 + iv.size + encrypted.size)
@@ -49,6 +50,7 @@ class SecureSessionStore(context: Context) {
             val key = getExistingSecretKey() ?: return@runCatching null
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            cipher.updateAAD(endpoint.hostPort.toByteArray(Charsets.UTF_8))
             String(cipher.doFinal(ciphertext), Charsets.UTF_8)
         }.getOrNull()
 
