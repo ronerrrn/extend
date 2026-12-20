@@ -4,7 +4,8 @@
 
 | Компонент | Источник, лицензия и использование |
 |---|---|
-| Virtual Display Driver, релиз 25.7.23 | [VirtualDrivers](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23), [MIT](https://github.com/VirtualDrivers/Virtual-Display-Driver/blob/master/LICENSE). Отдельно устанавливаемый UMDF/IddCx-драйвер. В dist его бинарные файлы не входят. |
+| Virtual Display Driver, релиз 25.7.23 | [VirtualDrivers](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23), [MIT](https://github.com/VirtualDrivers/Virtual-Display-Driver/blob/master/LICENSE). Отдельно устанавливаемый UMDF/IddCx-драйвер. В `dist` и `Extend-Setup.exe` его бинарные файлы не входят — установщик загружает официальный подписанный архив релиза 25.7.23 с GitHub с проверкой SHA-256 и подписи SignPath Foundation. |
+| Inno Setup 6 (инструмент сборки) | [jrsoftware/issrc](https://github.com/jrsoftware/issrc), [Inno Setup License](https://jrsoftware.org/files/is/license.txt). Используется только на этапе сборки установщика Windows `Extend-Setup.exe`. |
 | Electron 45.8.2 | [Проект Electron](https://github.com/electron/electron), MIT. Файлы LICENSE и LICENSES.chromium.html поставляются рядом с Extend.exe. Включает Chromium, Node.js, WebRTC и их зависимости. |
 | NVIDIA Management Library | [NVML](https://docs.nvidia.com/deploy/nvml-api/), компонент установленного драйвера NVIDIA с его лицензией. Собственный модуль `build/gpu.exe` читает счётчики через системную DLL. Библиотека и SDK NVIDIA в сборку не входят. Для работы без диагностики GPU эта библиотека не нужна. |
 | ws 8.23.4 | [websockets/ws](https://github.com/websockets/ws), MIT. Уведомление в resources/app/node_modules/ws/LICENSE. |

@@ -1,5 +1,35 @@
+# Dependencies & caches
 .cache/
 node_modules/
+
+# Build & release artifacts (never commit binaries)
 build/
 dist/
+*.exe
+*.msi
+*.apk
+*.aab
 *.log
+
+# Signing keys & local secrets
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+.env.*
+*.env.txt
+
+# Android local / IDE files
+local.properties
+android/.gradle/
+android/.kotlin/
+android/.idea/
+android/**/build/
+*.iml
+
+# OS junk
+.DS_Store
+Thumbs.db
