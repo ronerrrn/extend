@@ -11,6 +11,19 @@
 | js-sha256 1.1.0 | [emn178/js-sha256](https://github.com/emn178/js-sha256), MIT. Уведомление в resources/app/node_modules/js-sha256/LICENSE.txt. Используется браузерный модуль HMAC, на хосте используется node:crypto. |
 | qrcode-generator 2.0.4 | [kazuhikoarase/qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT. Код генерируется локально. Уведомление ниже и в заголовке dist/qrcode.js. |
 
+## Компоненты Android-приложения (`android/`)
+
+Все зависимости закреплены в [android/gradle/libs.versions.toml](android/gradle/libs.versions.toml). Сторонние рекламные, аналитические и облачные SDK не используются.
+
+| Компонент | Источник, лицензия и использование |
+|---|---|
+| `io.github.webrtc-sdk:android` 150.7871.10 | [webrtc-sdk/android](https://github.com/webrtc-sdk/android) (Maven Central), [BSD-3-Clause](https://webrtc.googlesource.com/src/+/refs/heads/main/LICENSE). Нативный WebRTC (ветка Chromium M150) с аппаратным декодированием `MediaCodec`, `SurfaceViewRenderer` и выравниванием 16 KB. |
+| Jetpack Compose BOM 2026.06.01, Material 3, AndroidX Core/Activity/Lifecycle | Google AndroidX, [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0). Нативный интерфейс и управление жизненным циклом. |
+| AndroidX CameraX 1.7.0 (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`) | Google AndroidX, [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0). Предпросмотр камеры и передача YUV-кадров для сканирования QR. |
+| ZXing Core 3.5.4 (`com.google.zxing:core`) | [zxing/zxing](https://github.com/zxing/zxing), [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0). Локальное офлайн-декодирование QR-кода без Google Play Services. |
+| Kotlin 2.2.10 и `kotlinx-coroutines` 1.11.0 | JetBrains, [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0). Язык реализации и асинхронные корутины. |
+| JUnit 4.13.2 (только тесты) | [junit-team/junit4](https://github.com/junit-team/junit4), EPL-1.0. Используется только при выполнении `test`, в APK не входит. |
+
 ## Проверка драйвера
 
 Официальный архив VirtualDisplayDriver-x86.Driver.Only.zip содержит INF для NTamd64 с версией 11.30.4.434. SHA-256 архива `e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a` получен из GitHub Releases. Отпечаток сертификата SignPath Foundation `3CF8CF26D8BA266C3A483AB7D26D4A818E317D76`. Скрипт проверяет хеш и статус Authenticode каталога. Windows проверяет пакет при установке. Во время разработки соответствие INF и DLL каталогу отдельно проверено через signtool verify /pa /c из Windows SDK.
