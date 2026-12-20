@@ -10,6 +10,7 @@ import io.extend.android.core.storage.AppPreferences
 import io.extend.android.core.storage.AppPreferencesStore
 import io.extend.android.core.storage.ConnectionHistoryEntry
 import io.extend.android.core.storage.HistoryStore
+import io.extend.android.core.storage.LocalDiagnosticLog
 import io.extend.android.core.storage.OrientationPreference
 import io.extend.android.core.storage.ScalingMode
 import io.extend.android.core.storage.SecureSessionStore
@@ -39,11 +40,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val historyStore = HistoryStore(application)
     private val secureSessionStore = SecureSessionStore(application)
     private val preferencesStore = AppPreferencesStore(application)
+    private val diagnosticLog: LocalDiagnosticLog =
+        (application as? ExtendApplication)?.diagnosticLog ?: LocalDiagnosticLog(application)
 
     private val sessionController = ExtendSessionController(
         context = application,
         historyStore = historyStore,
         secureSessionStore = secureSessionStore,
+        diagnosticLog = diagnosticLog,
         preferHardwareH264Provider = { preferencesStore.preferences.value.preferHardwareH264 },
     )
 
@@ -80,7 +84,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         sessionController.sessionState
             .onEach { state ->
-                if (state is DisplaySessionState.Failed || state is DisplaySessionState.Idle) {
+                if (state is DisplaySessionState.Streaming ||
+                    state is DisplaySessionState.Failed ||
+                    state is DisplaySessionState.Idle
+                ) {
                     refreshResumableIds(historyStore.entries.value)
                 }
             }
@@ -216,6 +223,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearSavedSessionKeys() {
         secureSessionStore.clearAll()
         refreshResumableIds(historyStore.entries.value)
+    }
+
+    fun readDiagnosticLogLines(): List<String> = diagnosticLog.readRecentLines(maxLines = 40)
+
+    fun readDiagnosticLogText(): String = diagnosticLog.readAsText()
+
+    fun clearDiagnosticLog() {
+        diagnosticLog.clear()
     }
 
     fun setTheme(theme: ThemePreference) = preferencesStore.setTheme(theme)

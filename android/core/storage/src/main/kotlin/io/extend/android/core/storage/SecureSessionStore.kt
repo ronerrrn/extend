@@ -77,6 +77,44 @@ class SecureSessionStore(context: Context) {
         }
     }
 
+    /**
+     * Synchronously marks an active WebRTC handshake/session so an abrupt native crash (e.g. SIGABRT)
+     * is detected on the next cold start and stale session resume keys are invalidated automatically.
+     */
+    fun markSessionInFlight(endpoint: ExtendEndpoint, stage: String) {
+        synchronized(lock) {
+            prefs.edit()
+                .putString(KEY_IN_FLIGHT_ENDPOINT, endpoint.hostPort)
+                .putString(KEY_IN_FLIGHT_STAGE, stage.take(40))
+                .commit()
+        }
+    }
+
+    fun clearSessionInFlight() {
+        synchronized(lock) {
+            if (!prefs.contains(KEY_IN_FLIGHT_ENDPOINT)) return
+            prefs.edit()
+                .remove(KEY_IN_FLIGHT_ENDPOINT)
+                .remove(KEY_IN_FLIGHT_STAGE)
+                .commit()
+        }
+    }
+
+    /**
+     * Checks whether the previous process exited abnormally while a WebRTC session was active.
+     * If so, revokes the stale resume key for that endpoint and returns `(hostPort, stage)`.
+     */
+    fun consumeUncleanSessionExit(): Pair<String, String>? = synchronized(lock) {
+        val hostPort = prefs.getString(KEY_IN_FLIGHT_ENDPOINT, null) ?: return null
+        val stage = prefs.getString(KEY_IN_FLIGHT_STAGE, "UNKNOWN") ?: "UNKNOWN"
+        prefs.edit()
+            .remove(KEY_IN_FLIGHT_ENDPOINT)
+            .remove(KEY_IN_FLIGHT_STAGE)
+            .remove("resume_$hostPort")
+            .commit()
+        hostPort to stage
+    }
+
     private fun keyFor(endpoint: ExtendEndpoint): String = "resume_${endpoint.host}:${endpoint.port}"
 
     private fun getExistingSecretKey(): SecretKey? {
@@ -104,6 +142,8 @@ class SecureSessionStore(context: Context) {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "extend_resume_session_aes_gcm_v1"
         private const val PREFS_NAME = "extend_secure_sessions"
+        private const val KEY_IN_FLIGHT_ENDPOINT = "in_flight_endpoint"
+        private const val KEY_IN_FLIGHT_STAGE = "in_flight_stage"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128
         private val HEX_64_REGEX = Regex("^[a-f0-9]{64}$")

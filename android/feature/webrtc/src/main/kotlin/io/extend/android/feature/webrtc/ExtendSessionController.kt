@@ -12,6 +12,7 @@ import io.extend.android.core.protocol.LanWebSocketClient
 import io.extend.android.core.protocol.SignalingEvent
 import io.extend.android.core.protocol.SignalingSession
 import io.extend.android.core.storage.HistoryStore
+import io.extend.android.core.storage.LocalDiagnosticLog
 import io.extend.android.core.storage.ScalingMode
 import io.extend.android.core.storage.SecureSessionStore
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,7 @@ class ExtendSessionController(
     context: Context,
     private val historyStore: HistoryStore,
     private val secureSessionStore: SecureSessionStore,
+    private val diagnosticLog: LocalDiagnosticLog,
     preferHardwareH264Provider: () -> Boolean,
 ) {
     private val appContext = context.applicationContext
@@ -54,10 +56,20 @@ class ExtendSessionController(
     private val engine = ExtendWebRtcEngine(
         context = appContext,
         preferHardwareH264Provider = preferHardwareH264Provider,
+        diagnosticLog = diagnosticLog,
         onPeerLinkState = ::handlePeerLinkState,
         onFirstVideoFrame = ::handleFirstVideoFrame,
         onResolutionChanged = ::handleResolutionChanged,
     )
+
+    init {
+        secureSessionStore.consumeUncleanSessionExit()?.let { (hostPort, stage) ->
+            diagnosticLog.record(
+                "RECOVERY",
+                "Previous session on $hostPort ended abnormally at stage=$stage; stale resume key cleared",
+            )
+        }
+    }
 
     private val connectivityManager =
         appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -115,6 +127,7 @@ class ExtendSessionController(
         activeResumeKey = null
         hasStreamedInSession = false
         reconnectFailures = 0
+        diagnosticLog.record("SESSION", "Starting new pairing to ${endpoint.hostPort}")
         registerNetworkCallback()
         startAttempt(endpoint)
     }
@@ -127,6 +140,7 @@ class ExtendSessionController(
         activeResumeKey = savedKey
         hasStreamedInSession = false
         reconnectFailures = 0
+        diagnosticLog.record("SESSION", "Resuming saved session to ${endpoint.hostPort}")
         registerNetworkCallback()
         startAttempt(endpoint)
         return true
@@ -137,6 +151,7 @@ class ExtendSessionController(
         if (activeResumeKey == null && pendingPairingCode == null) return
         reconnectFailures = 0
         teardownActiveTransport()
+        diagnosticLog.record("SESSION", "Retrying connection to ${ep.hostPort}")
         registerNetworkCallback()
         startAttempt(ep)
     }
@@ -146,6 +161,7 @@ class ExtendSessionController(
         unregisterNetworkCallback()
         backgroundSuspendJob?.cancel()
         teardownActiveTransport()
+        secureSessionStore.clearSessionInFlight()
         activeEndpoint = null
         pendingPairingCode = null
         activeResumeKey = null
@@ -154,6 +170,7 @@ class ExtendSessionController(
         desktopDiagnosticsSubscribed = false
         if (clearSavedSession && ep != null) {
             secureSessionStore.clearResumeKey(ep)
+            diagnosticLog.record("SESSION", "Disconnected cleanly from ${ep.hostPort}")
         }
         _diagnostics.value = ReceiverDiagnosticsSnapshot.EMPTY
         _sessionState.value = DisplaySessionState.Idle
@@ -190,7 +207,9 @@ class ExtendSessionController(
             // hardware decoder and Windows capture track cleanly while preserving resumeKey.
             delay(BACKGROUND_SUSPEND_DELAY_MS)
             if (inBackground && activeEndpoint != null) {
+                diagnosticLog.record("SESSION", "Suspending transport after background grace window")
                 teardownActiveTransport()
+                secureSessionStore.clearSessionInFlight()
             }
         }
     }
@@ -283,14 +302,21 @@ class ExtendSessionController(
             is SignalingEvent.Authenticated -> {
                 activeResumeKey = event.resumeKey
                 pendingPairingCode = null
-                secureSessionStore.saveResumeKey(endpoint, event.resumeKey)
+                // Do NOT persist resumeKey to Keystore until video streaming is actually verified
+                // on the first rendered frame, preventing broken sessions from appearing as active.
                 historyStore.recordConnection(endpoint)
+                secureSessionStore.markSessionInFlight(endpoint, SessionStage.NEGOTIATING_WEBRTC.name)
+                diagnosticLog.record("SIGNAL", "Authenticated on ${endpoint.hostPort}; entering WebRTC negotiation")
                 updateConnectingStage(endpoint, SessionStage.NEGOTIATING_WEBRTC)
             }
             SignalingEvent.OfferReceived -> {
+                secureSessionStore.markSessionInFlight(endpoint, SessionStage.NEGOTIATING_WEBRTC.name)
+                diagnosticLog.record("SIGNAL", "Signed WebRTC offer received")
                 updateConnectingStage(endpoint, SessionStage.NEGOTIATING_WEBRTC)
             }
             SignalingEvent.AnswerSent -> {
+                secureSessionStore.markSessionInFlight(endpoint, SessionStage.WAITING_FIRST_FRAME.name)
+                diagnosticLog.record("SIGNAL", "Signed WebRTC answer sent; waiting first frame")
                 updateConnectingStage(endpoint, SessionStage.WAITING_FIRST_FRAME)
             }
             is SignalingEvent.DiagnosticsSubscriptionChanged -> {
@@ -303,10 +329,12 @@ class ExtendSessionController(
                 reconnectJob?.cancel()
                 iceDisconnectJob?.cancel()
                 teardownActiveTransport()
+                secureSessionStore.clearSessionInFlight()
                 pendingPairingCode = null
                 activeResumeKey = null
                 secureSessionStore.clearResumeKey(endpoint)
                 hasStreamedInSession = false
+                diagnosticLog.record("SIGNAL", "Auth rejected (4003) on ${endpoint.hostPort}")
                 _sessionState.value = DisplaySessionState.Failed(
                     endpoint = endpoint,
                     failure = SessionFailure(
@@ -317,8 +345,10 @@ class ExtendSessionController(
                 )
             }
             is SignalingEvent.Disconnected -> {
+                diagnosticLog.record("SIGNAL", "Disconnected recoverable=${event.recoverable}: ${event.reason}")
                 if (!event.recoverable) {
                     teardownActiveTransport()
+                    secureSessionStore.clearSessionInFlight()
                     _sessionState.value = DisplaySessionState.Failed(
                         endpoint = endpoint,
                         failure = SessionFailure(
@@ -364,6 +394,11 @@ class ExtendSessionController(
         iceDisconnectJob?.cancel()
         reconnectFailures = 0
         hasStreamedInSession = true
+        // Persist resumeKey only now that WebRTC media decoding and rendering are verified working.
+        activeResumeKey?.let { key -> secureSessionStore.saveResumeKey(ep, key) }
+        secureSessionStore.markSessionInFlight(ep, "STREAMING")
+        historyStore.recordConnection(ep)
+        diagnosticLog.record("SESSION", "Streaming active on ${ep.hostPort}")
         val prev = _sessionState.value as? DisplaySessionState.Streaming
         _sessionState.value = DisplaySessionState.Streaming(
             endpoint = ep,
@@ -391,6 +426,8 @@ class ExtendSessionController(
         // If we never streamed yet in this session attempt (fresh code or saved session from Home),
         // fail cleanly after a few quick tries so the user sees an informative error.
         if (!hasStreamedInSession && reconnectFailures >= MAX_INITIAL_ATTEMPTS) {
+            secureSessionStore.clearSessionInFlight()
+            diagnosticLog.record("SESSION", "Initial connection failed after retries: $reason")
             _sessionState.value = DisplaySessionState.Failed(
                 endpoint = endpoint,
                 failure = SessionFailure(

@@ -278,6 +278,8 @@ private fun ExtendAppRoot(
         AppRoute.Settings -> {
             SettingsScreen(
                 preferences = prefs,
+                diagnosticLogLinesProvider = viewModel::readDiagnosticLogLines,
+                diagnosticLogTextProvider = viewModel::readDiagnosticLogText,
                 onThemeChange = viewModel::setTheme,
                 onScalingChange = viewModel::setDefaultScaling,
                 onOrientationChange = viewModel::setDefaultOrientation,
@@ -286,6 +288,7 @@ private fun ExtendAppRoot(
                 onPreferHardwareH264Change = viewModel::setPreferHardwareH264,
                 onClearHistory = viewModel::clearHistory,
                 onClearSessionKeys = viewModel::clearSavedSessionKeys,
+                onClearDiagnosticLog = viewModel::clearDiagnosticLog,
                 onBack = viewModel::navigateHome,
             )
         }

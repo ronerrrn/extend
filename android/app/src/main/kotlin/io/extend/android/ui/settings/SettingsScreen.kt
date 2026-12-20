@@ -1,5 +1,8 @@
 package io.extend.android.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,17 +16,20 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -36,8 +42,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.extend.android.core.storage.AppPreferences
 import io.extend.android.core.storage.OrientationPreference
 import io.extend.android.core.storage.ScalingMode
@@ -48,6 +57,8 @@ import io.extend.android.ui.theme.ExtendTheme
 @Composable
 fun SettingsScreen(
     preferences: AppPreferences,
+    diagnosticLogLinesProvider: () -> List<String>,
+    diagnosticLogTextProvider: () -> String,
     onThemeChange: (ThemePreference) -> Unit,
     onScalingChange: (ScalingMode) -> Unit,
     onOrientationChange: (OrientationPreference) -> Unit,
@@ -56,11 +67,15 @@ fun SettingsScreen(
     onPreferHardwareH264Change: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
     onClearSessionKeys: () -> Unit,
+    onClearDiagnosticLog: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = ExtendTheme.palette
+    val context = LocalContext.current
     var clearedBanner by remember { mutableStateOf<String?>(null) }
+    var diagLines by remember { mutableStateOf(diagnosticLogLinesProvider()) }
+    var diagNotice by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -231,6 +246,92 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("Очистить историю подключений")
+                        }
+                    }
+                }
+            }
+
+            item(key = "error_diagnostics") {
+                SettingsGroup(title = "Локальный журнал диагностики") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Хранится только на устройстве. Одноразовые коды, ключи сеанса и параметры SDP автоматически исключаются.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary,
+                        )
+
+                        Surface(
+                            color = palette.background,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, palette.border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 72.dp, max = 180.dp),
+                        ) {
+                            val scrollState = rememberScrollState()
+                            val contentText = if (diagLines.isEmpty()) {
+                                "Записей пока нет."
+                            } else {
+                                diagLines.joinToString("\n")
+                            }
+                            Text(
+                                text = contentText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    lineHeight = 14.sp,
+                                ),
+                                color = if (diagLines.isEmpty()) palette.inkMuted else palette.inkSecondary,
+                                modifier = Modifier
+                                    .verticalScroll(scrollState)
+                                    .padding(10.dp),
+                            )
+                        }
+
+                        if (diagNotice != null) {
+                            Text(
+                                text = diagNotice.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkPrimary,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val text = diagnosticLogTextProvider()
+                                    if (text.isNotBlank()) {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("Extend diagnostics", text))
+                                        diagNotice = "Журнал скопирован в буфер обмена."
+                                    } else {
+                                        diagNotice = "Журнал пуст."
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, palette.borderStrong),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.inkPrimary),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Скопировать")
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    onClearDiagnosticLog()
+                                    diagLines = emptyList()
+                                    diagNotice = "Локальный журнал очищен."
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, palette.borderStrong),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.inkPrimary),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Очистить")
+                            }
                         }
                     }
                 }
