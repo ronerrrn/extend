@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Global cleartext HTTP traffic is strictly disabled for Android HTTP clients and WebView.
+  Extend LAN WebSocket signaling runs over an audited RFC 6455 socket transport restricted
+  exclusively to RFC 1918 private IPv4 literals (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16)
+  with HMAC-SHA256 authentication and DTLS-SRTP media encryption.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

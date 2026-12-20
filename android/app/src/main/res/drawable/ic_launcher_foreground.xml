@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Desktop monitor frame -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M29,34 L63,34 Q67,34 67,38 L67,58 Q67,62 63,62 L29,62 Q25,62 25,58 L25,38 Q25,34 29,34 Z"
+        android:strokeWidth="3.2"
+        android:strokeColor="#FFFAFAFA"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Monitor stand -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M35,70 L56,70 M46,62 L46,70"
+        android:strokeWidth="3.2"
+        android:strokeColor="#FFFAFAFA"
+        android:strokeLineCap="round" />
+    <!-- Overlapping phone silhouette -->
+    <path
+        android:fillColor="#FF0D0D0D"
+        android:pathData="M59,45 L77,45 Q81,45 81,49 L81,73 Q81,77 77,77 L59,77 Q55,77 55,73 L55,49 Q55,45 59,45 Z"
+        android:strokeWidth="3.2"
+        android:strokeColor="#FFFAFAFA"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Phone bottom indicator -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M65,71 L71,71"
+        android:strokeWidth="3.0"
+        android:strokeColor="#FFFAFAFA"
+        android:strokeLineCap="round" />
+</vector>
