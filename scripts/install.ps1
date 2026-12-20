@@ -1,29 +1,59 @@
 # Windows PowerShell 5.1 x64. No change to execution policy or certificate stores.
-param([switch]$Install)
+param([switch]$Install, [switch]$Unattended, [string]$ArchivePath)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$cache = Join-Path $root '.cache'
-$zip = Join-Path $cache 'v25.zip'
 # Despite the archive name, the INF targets NTamd64.
 $release = 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/25.7.23/VirtualDisplayDriver-x86.Driver.Only.zip'
 $digest = 'e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a'
 if (-not [Environment]::Is64BitProcess) { throw 'Use x64 PowerShell.' }
-if (!$Install) {
-    New-Item -ItemType Directory -Force $cache | Out-Null
-    if (!(Test-Path -LiteralPath $zip)) {
-        & "$env:SystemRoot\System32\curl.exe" -fLsS $release -o $zip
-        if ($LASTEXITCODE) { throw 'Download failed.' }
+
+$cleanupZip = $false
+if ($Unattended) {
+    if ((Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue | Where-Object FriendlyName -eq 'Virtual Display Driver') -or (Test-Path -LiteralPath 'C:\VirtualDisplayDriver')) {
+        Write-Host 'Virtual Display Driver is already installed. Skipping.'
+        exit 0
+    }
+    $zip = Join-Path $env:TEMP ('Extend-vdd-' + [guid]::NewGuid() + '.zip')
+    $cleanupZip = $true
+    & "$env:SystemRoot\System32\curl.exe" -fLsS $release -o $zip
+    if ($LASTEXITCODE) { throw 'Download failed.' }
+    $Install = $true
+} else {
+    if ($ArchivePath) {
+        $zip = $ArchivePath
+    } else {
+        $cache = Join-Path $root '.cache'
+        try {
+            New-Item -ItemType Directory -Force $cache -ErrorAction Stop | Out-Null
+            $probe = Join-Path $cache '.write-test'
+            [IO.File]::WriteAllText($probe, '')
+            Remove-Item -LiteralPath $probe -ErrorAction SilentlyContinue
+        } catch {
+            $cache = Join-Path $env:LOCALAPPDATA 'Extend\cache'
+            New-Item -ItemType Directory -Force $cache | Out-Null
+        }
+        $zip = Join-Path $cache 'v25.zip'
+    }
+    if (!$Install) {
+        if (!(Test-Path -LiteralPath $zip)) {
+            & "$env:SystemRoot\System32\curl.exe" -fLsS $release -o $zip
+            if ($LASTEXITCODE) { throw 'Download failed.' }
+        }
     }
 }
-if ((Get-FileHash -LiteralPath $zip).Hash -ne $digest) { throw 'Unexpected VDD release hash.' }
+if ((Get-FileHash -LiteralPath $zip).Hash -ne $digest) {
+    if ($cleanupZip -and (Test-Path -LiteralPath $zip)) { Remove-Item -LiteralPath $zip -ErrorAction SilentlyContinue }
+    throw 'Unexpected VDD release hash.'
+}
 if (!$Install) {
-    $child = Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -File ""$PSCommandPath"" -Install"
+    $child = Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File ""$PSCommandPath"" -Install -ArchivePath ""$zip"""
     if ($child.ExitCode) { throw "Setup failed ($($child.ExitCode)). Check Windows device installation log (setupapi.dev.log)." }
     return
 }
 
 try {
     if (Get-PnpDevice -Class Display -PresentOnly | Where-Object FriendlyName -eq 'Virtual Display Driver') {
+        if ($Unattended) { Write-Host 'Virtual Display Driver already present. No changes made.'; exit 0 }
         throw 'Virtual Display Driver already present. No changes made.'
     }
     # Extract the pinned release afresh, without using any other files from the checkout.
@@ -35,7 +65,10 @@ try {
         throw 'Invalid SignPath Foundation catalog.'
     }
     $settings = 'C:\VirtualDisplayDriver'
-    if (Test-Path -LiteralPath $settings) { throw 'Existing driver configuration found. Refusing to overwrite.' }
+    if (Test-Path -LiteralPath $settings) {
+        if ($Unattended) { Write-Host 'Existing driver configuration found. Keeping existing configuration.'; exit 0 }
+        throw 'Existing driver configuration found. Refusing to overwrite.'
+    }
     $config = [xml](Get-Content -LiteralPath (Join-Path $dir 'vdd_settings.xml') -Raw)
     $config.vdd_settings.resolutions.InnerXml = '<resolution><width>1920</width><height>1080</height><refresh_rate>60</refresh_rate></resolution><resolution><width>1600</width><height>900</height><refresh_rate>60</refresh_rate></resolution><resolution><width>1280</width><height>720</height><refresh_rate>60</refresh_rate></resolution>'
     $config.vdd_settings.global.InnerXml = '<g_refresh_rate>60</g_refresh_rate>'
@@ -95,12 +128,13 @@ public static class VddSetup {
         throw
     }
     if ($restart) {
+        if ($Unattended) { exit 3010 }
         Write-Host 'Windows requires a restart.'
         Read-Host 'Enter to close'
     }
 } catch {
     Write-Host $_ -ForegroundColor Red
-    Read-Host 'Enter to close'
+    if (!$Unattended) { Read-Host 'Enter to close' }
     exit 1
 } finally {
     if ($dir -and (Test-Path -LiteralPath $dir)) {
@@ -109,5 +143,8 @@ public static class VddSetup {
         }
         [IO.Directory]::Delete($dir)
         [IO.Directory]::Delete($temp)
+    }
+    if ($cleanupZip -and $zip -and (Test-Path -LiteralPath $zip)) {
+        Remove-Item -LiteralPath $zip -ErrorAction SilentlyContinue
     }
 }

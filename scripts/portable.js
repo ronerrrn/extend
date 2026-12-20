@@ -23,5 +23,6 @@ for (const name of ['ws','qrcode-generator','js-sha256']) {
 for (const file of ['scripts/install.ps1','tests/latency.html','README.md','PERFORMANCE.md','THIRD_PARTY.md']) {
   if (fs.existsSync(file)) copy(file,path.join(output,file))
 }
+if (fs.existsSync('scripts/extend.ico')) copy('scripts/extend.ico',path.join(output,'Extend.ico'))
 fs.writeFileSync(path.join(output,'Software.cmd'),'@echo off\r\nstart "" "%~dp0Extend.exe" --software\r\n')
 console.log(path.join(output,'Extend.exe'))

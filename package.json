@@ -1,14 +1,15 @@
 {
   "name": "extend-monitor",
   "productName": "Extend",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Windows virtual display for a single Android browser on LAN",
+  "description": "Windows virtual display for Android over LAN (native Android app and browser client)",
   "main": "app/main.js",
   "scripts": {
     "driver": "powershell.exe -NoProfile -File scripts/install.ps1",
     "build": "node scripts/build.js",
     "portable": "npm run build && node scripts/portable.js",
+    "installer": "npm run portable && node scripts/installer.js",
     "test:stream": "npm run build && electron tests/stream.js",
     "test:bench": "npm run build && electron tests/bench.js",
     "start": "npm run build && electron .",
