@@ -171,7 +171,7 @@ fun SettingsScreen(
 
                         ToggleRow(
                             title = "Приоритет аппаратного H.264",
-                            subtitle = "Использовать аппаратный MediaCodec с автоматическим резервом на программный декодер.",
+                            subtitle = "Если выключено, сначала пробуем программный H.264. При наличии обоих декодеров второй служит резервом. Для следующего подключения.",
                             checked = preferences.preferHardwareH264,
                             onCheckedChange = onPreferHardwareH264Change,
                         )
@@ -189,7 +189,7 @@ fun SettingsScreen(
 
                         ToggleRow(
                             title = "Открывать диагностику при запуске",
-                            subtitle = "Когда панель скрыта, сбор статистики полностью отключён.",
+                            subtitle = "Статистика собирается при открытой панели на телефоне или ПК.",
                             checked = preferences.showDiagnosticsOnStart,
                             onCheckedChange = onDiagnosticsOnStartChange,
                         )
@@ -201,7 +201,7 @@ fun SettingsScreen(
                 SettingsGroup(title = "Безопасность и данные") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            text = "Одноразовые коды сопряжения никогда не записываются на диск. Ключ восстановления текущего сеанса защищён Android Keystore (AES-256-GCM) и удаляется при отключении. Приложение не отправляет аналитику и не обращается к внешним серверам.",
+                            text = "Одноразовые коды сопряжения никогда не записываются на диск. Ключ восстановления текущего сеанса защищён Android Keystore (AES-256-GCM) и сохраняется для повторного подключения. Удалите запись истории или сбросьте ключи, чтобы забыть сопряжение. Приложение не отправляет аналитику и не обращается к внешним серверам.",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.inkSecondary,
                         )
@@ -341,7 +341,7 @@ fun SettingsScreen(
                 SettingsGroup(title = "О приложении и лицензии") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Extend Android 0.3.0",
+                            text = "Extend Android ${io.extend.android.BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.titleSmall,
                             color = palette.inkPrimary,
                         )

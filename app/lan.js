@@ -12,8 +12,12 @@ async function interfaces() {
   // A VPN can also have an RFC 1918 address. Use the OS's physical NIC list.
   const exe = path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe')
   const cmd = "Get-NetAdapter -Physical | Where-Object Status -eq Up | ForEach-Object { (Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).IPAddress }"
-  const { stdout } = await promisify(execFile)(exe, ['-NoProfile','-NonInteractive','-Command',cmd],
+  const query=()=>promisify(execFile)(exe, ['-NoProfile','-NonInteractive','-Command',cmd],
     { timeout: 15000, windowsHide:true })
+  const { stdout } = await query().catch(e=>{
+    if (!e.killed) throw e
+    return query()
+  })
   const physical = new Set(stdout.trim().split(/\s+/))
   return Object.values(networkInterfaces()).flat().filter(i =>
     !i.internal && privateIp(i.address) && physical.has(i.address) && i.netmask !== '0.0.0.0')
@@ -25,24 +29,34 @@ function onLan(nic, ip) {
   return ((toInt(ip)^toInt(nic.address)) & toInt(nic.netmask)) === 0
 }
 
-// Signal UDP host candidates for this one IPv4 interface. Replace local mDNS
-// aliases with the address the browser already connected to, never a VPN IP.
+// An mDNS name says nothing about which interface owns the socket. Do not
+// substitute the selected address into candidates from VPNs or virtual NICs.
 function lanOffer(sdp, ip) {
-  const lines = sdp.split('\r\n')
-  const hosts = []
-  const result = []
-  for (const line of lines) {
-    if (line.startsWith('a=candidate:')) {
-      const v = line.split(' ')
-      if (v[2]?.toLowerCase() !== 'udp' || v[7] !== 'host' ||
-        (v[4] !== ip && !v[4]?.endsWith('.local'))) continue
-      v[4] = ip
-      hosts.push(v.join(' '))
-    } else if (line.startsWith('c=IN ')) {
-      result.push('c=IN IP4 0.0.0.0')
-    } else if (line && line !== 'a=end-of-candidates') result.push(line)
+  if (!privateIp(ip)) throw Error('Некорректный адрес LAN.')
+  const hosts = new Map(), result = []
+  for (const raw of sdp.split(/\r?\n/)) {
+    const line=raw.trim()
+    if (/^a=candidate:/i.test(line)) {
+      const v=line.split(/\s+/)
+      if (v[1]!=='1' || v[2]?.toLowerCase()!=='udp' || v[4]!==ip ||
+          !/^\d{1,5}$/.test(v[5]) || +v[5]<1 || +v[5]>65535 ||
+          v[6]!=='typ' || v[7]!=='host' || !/^\d+$/.test(v[3])) continue
+      hosts.set(+v[5],v.slice(0,8).join(' '))
+    } else if (/^c=IN /i.test(line)) result.push('c=IN IP4 0.0.0.0')
+    else if (/^a=rtcp:\d+ IN /i.test(line)) result.push('a=rtcp:9 IN IP4 0.0.0.0')
+    else if (line && !/^a=(?:remote-candidates|end-of-candidates|candidate)/i.test(line)) result.push(line)
   }
-  if (!hosts.length) throw Error('Нет локального UDP-кандидата WebRTC на выбранном адаптере.')
-  return [...result, ...hosts, 'a=end-of-candidates', ''].join('\r\n')
+  if (!hosts.size) throw Error('Нет локального UDP-кандидата WebRTC на выбранном адаптере.')
+  return [...result,...hosts.values(),'a=end-of-candidates',''].join('\r\n')
 }
-module.exports = { privateIp, interfaces, onLan, lanOffer }
+
+function validAnswer(sdp) {
+  if (typeof sdp!=='string' || sdp.length>=64000 || /\r(?!\n)|\0/.test(sdp)) return false
+  const lines=sdp.split(/\r?\n/).map(line=>line.trim())
+  const media=lines.filter(line=>/^m=/i.test(line))
+  const directions=lines.filter(line=>/^a=(?:sendrecv|sendonly|inactive|recvonly)\b/i.test(line))
+  return media.length===1 && /^m=video [1-9]\d* UDP\/TLS\/RTP\/SAVPF /.test(media[0]) &&
+    directions.length===1 && directions[0]==='a=recvonly' &&
+    !lines.some(line=>/^a\s*=\s*(candidate|remote-candidates|end-of-candidates)\b/i.test(line))
+}
+module.exports = { privateIp, interfaces, onLan, lanOffer, validAnswer }

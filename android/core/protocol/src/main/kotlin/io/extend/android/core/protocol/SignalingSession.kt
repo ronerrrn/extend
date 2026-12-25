@@ -7,8 +7,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 sealed interface SignalingEvent {
     data object SocketOpened : SignalingEvent
-    data class Authenticating(val usingResumeKey: Boolean) : SignalingEvent
-    data class Authenticated(val challengeId: String, val resumeKey: String) : SignalingEvent
+    class Authenticating(val usingResumeKey: Boolean, val provisionalKey: String) : SignalingEvent
+    class Authenticated(val challengeId: String, val resumeKey: String) : SignalingEvent
     data object OfferReceived : SignalingEvent
     data object AnswerSent : SignalingEvent
     data class DiagnosticsSubscriptionChanged(val active: Boolean, val seq: Long) : SignalingEvent
@@ -53,6 +53,7 @@ class SignalingSession(
     @Volatile
     private var diagnosticsActive: Boolean = false
 
+    private val offerSeen = AtomicBoolean(false)
     private val metricsSampleSeq = AtomicLong(0L)
 
     fun start() {
@@ -74,14 +75,14 @@ class SignalingSession(
                         resumeKey = null
                         onEvent(
                             SignalingEvent.AuthRejected(
-                                reason.ifBlank { "Код истёк, неверен или экран уже занят" },
+                                "Код истёк, неверен или экран уже занят",
                             ),
                         )
                     } else {
                         onEvent(
                             SignalingEvent.Disconnected(
                                 recoverable = true,
-                                reason = reason.ifBlank { "Соединение прервано ($code)" },
+                                reason = "Соединение прервано ($code)",
                             ),
                         )
                     }
@@ -173,7 +174,7 @@ class SignalingSession(
             }
             secret = savedKey
             nextResumeKey = savedKey
-            onEvent(SignalingEvent.Authenticating(usingResumeKey = true))
+            onEvent(SignalingEvent.Authenticating(true, nextResumeKey))
         } else {
             val code = pairingCode
             if (code.isNullOrEmpty()) {
@@ -189,7 +190,7 @@ class SignalingSession(
             }
             secret = code
             nextResumeKey = PairingCrypto.deriveResumeKey(code, challenge.id)
-            onEvent(SignalingEvent.Authenticating(usingResumeKey = false))
+            onEvent(SignalingEvent.Authenticating(false, nextResumeKey))
         }
 
         pendingResumeKey = nextResumeKey
@@ -224,7 +225,10 @@ class SignalingSession(
             failSession("Offer получен до завершения аутентификации")
             return
         }
-        if (!PairingCrypto.verifyOffer(key, id, offer.sdp, offer.signature)) {
+        if (!offerSeen.compareAndSet(false, true) ||
+            !PairingCrypto.verifyOffer(key, id, offer.sdp, offer.signature) ||
+            !SdpSanitizer.isLocalOffer(offer.sdp, endpoint.host)
+        ) {
             failSession("Неверная подпись WebRTC offer")
             return
         }
@@ -232,8 +236,8 @@ class SignalingSession(
 
         scope.launch {
             if (closed.get()) return@launch
-            val rawAnswer = onOffer(offer.sdp).getOrElse { err ->
-                failSession(err.message ?: "Ошибка согласования WebRTC")
+            val rawAnswer = runCatching { onOffer(offer.sdp).getOrThrow() }.getOrElse {
+                failSession("Ошибка согласования WebRTC")
                 return@launch
             }
             if (closed.get()) return@launch
@@ -272,7 +276,7 @@ class SignalingSession(
         if (!closed.compareAndSet(false, true)) return
         clearEphemeralCode()
         diagnosticsActive = false
-        transport.close(1002, reason)
+        transport.close(1002, "Protocol error")
         onEvent(SignalingEvent.Disconnected(recoverable = true, reason = reason))
     }
 

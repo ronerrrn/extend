@@ -1,17 +1,19 @@
-const { execFileSync } = require('node:child_process')
+const execFile = require('node:util').promisify(require('node:child_process').execFile)
 const path = require('node:path')
 const { screen, desktopCapturer } = require('electron')
 
-function devices(...args) {
+async function devices(...args) {
   try {
     const exe = path.join(__dirname, '../build/display.exe')
-    return JSON.parse(execFileSync(exe, args.map(String), { windowsHide: true, timeout: 10000, encoding: 'utf8' }))
+    const { stdout } = await execFile(exe, args.map(String), { windowsHide:true, timeout:10000 })
+    return JSON.parse(stdout)
   } catch (e) {
     throw Error(e.stderr?.trim() || e.message)
   }
 }
 
-function locate(displays = devices()) {
+async function locate(displays) {
+  displays ??= await devices()
   const virtual = displays.filter(d => d.vdd)
   const target = virtual[0]
   if (virtual.length !== 1 || !target.active || target.primary ||
@@ -37,7 +39,7 @@ function bindCapture(win, expected) {
     try {
       if (!request.videoRequested || request.audioRequested || request.frame !== wc.mainFrame) throw Error('Capture denied')
       const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
-      const { display } = locate()
+      const { display } = await locate()
       if (display.id !== expected()) throw Error('Display changed')
       const candidates = sources.filter(s => s.display_id === String(display.id))
       if (candidates.length !== 1) throw Error('No unique DesktopCapturerSource for MttVDD')

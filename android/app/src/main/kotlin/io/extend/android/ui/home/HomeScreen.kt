@@ -99,7 +99,7 @@ fun HomeScreen(
                     border = BorderStroke(1.dp, palette.border),
                 ) {
                     Text(
-                        text = "0.3",
+                        text = io.extend.android.BuildConfig.VERSION_NAME,
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.inkSecondary,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),

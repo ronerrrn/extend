@@ -6,6 +6,11 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Local-only bounded diagnostic log stored exclusively in app-private storage (no network,
@@ -14,41 +19,51 @@ import java.util.Locale
  */
 class LocalDiagnosticLog(context: Context) {
     private val logFile = File(File(context.applicationContext.filesDir, DIR_NAME), FILE_NAME)
-    private val lock = Any()
     private val timeFormat = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
+    private val generation = AtomicLong()
+    private val writer = ThreadPoolExecutor(
+        1, 1, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(64),
+        { task -> Thread(task, "extend-log").apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardPolicy(),
+    )
+    @Volatile private var recent = emptyList<String>()
 
-    fun record(tag: String, message: String, error: Throwable? = null) {
-        val line = buildString {
-            append(formatTimestamp(System.currentTimeMillis()))
-            append(' ')
-            append('[')
-            append(tag.take(24))
-            append("] ")
-            append(DiagnosticRedactor.sanitize(message))
-            if (error != null) {
-                append(" | ")
-                append(error::class.java.simpleName)
-                val errMsg = error.message?.takeIf { it.isNotBlank() }
-                if (errMsg != null) {
-                    append(": ")
-                    append(DiagnosticRedactor.sanitize(errMsg))
-                }
+    init {
+        enqueue { runCatching { logFile.readLines().takeLast(MAX_LINES) }.getOrDefault(emptyList()) }
+    }
+
+    private fun enqueue(lines: () -> List<String>) {
+        val epoch = generation.get()
+        writer.execute {
+            if (generation.get() == epoch) {
+                val next = lines()
+                if (generation.get() == epoch) recent = next
             }
         }
-        appendLines(listOf(line))
+    }
+
+    fun record(tag: String, message: String, error: Throwable? = null) {
+        val now = System.currentTimeMillis()
+        val type = error?.javaClass?.simpleName
+        // Never retain Throwable objects, exception text or raw peer payloads.
+        enqueue {
+            val line = timeFormat.format(Date(now)) + " [" + DiagnosticRedactor.sanitize(tag).take(24) +
+                "] " + DiagnosticRedactor.sanitize(message) + (type?.let { " | $it" } ?: "")
+            appendLines(listOf(line))
+        }
     }
 
     fun recordUncaughtException(threadName: String, throwable: Throwable) {
-        val lines = ArrayList<String>(12)
-        val ts = formatTimestamp(System.currentTimeMillis())
-        lines.add(
-            "$ts [CRASH] Uncaught in thread=${DiagnosticRedactor.sanitize(threadName)}: " +
-                "${throwable::class.java.name}: ${DiagnosticRedactor.sanitize(throwable.message.orEmpty())}",
-        )
-        throwable.stackTrace.take(8).forEach { frame ->
-            lines.add("  at ${frame.className}.${frame.methodName}(${frame.fileName}:${frame.lineNumber})")
+        val flushed = CountDownLatch(1)
+        val frames = throwable.stackTrace.take(8).map { "  at ${it.className}.${it.methodName}:${it.lineNumber}" }
+        val type = throwable.javaClass.name
+        enqueue {
+            try {
+                appendLines(listOf(timeFormat.format(Date()) + " [CRASH] " +
+                    DiagnosticRedactor.sanitize(threadName) + " " + type) + frames)
+            } finally { flushed.countDown() }
         }
-        appendLines(lines)
+        flushed.await(150, TimeUnit.MILLISECONDS)
     }
 
     fun recordStartup(versionName: String) {
@@ -59,39 +74,27 @@ class LocalDiagnosticLog(context: Context) {
         )
     }
 
-    fun readRecentLines(maxLines: Int = MAX_LINES): List<String> = synchronized(lock) {
-        if (!logFile.isFile) return emptyList()
-        runCatching {
-            val all = logFile.readLines(Charsets.UTF_8)
-            if (all.size <= maxLines) all else all.takeLast(maxLines)
-        }.getOrElse { emptyList() }
-    }
+    fun readRecentLines(maxLines: Int = MAX_LINES): List<String> = recent.takeLast(maxLines.coerceIn(0, MAX_LINES))
 
     fun readAsText(): String = readRecentLines().joinToString("\n")
 
     fun clear() {
-        synchronized(lock) {
-            runCatching { if (logFile.exists()) logFile.delete() }
+        generation.incrementAndGet()
+        recent = emptyList()
+        writer.queue.clear()
+        writer.execute {
+            recent = emptyList()
+            runCatching { logFile.delete() }
         }
     }
 
-    private fun appendLines(newLines: List<String>) {
-        synchronized(lock) {
-            runCatching {
-                logFile.parentFile?.mkdirs()
-                val existing = if (logFile.isFile) {
-                    logFile.readLines(Charsets.UTF_8)
-                } else {
-                    emptyList()
-                }
-                val combined = (existing + newLines).takeLast(MAX_LINES)
-                logFile.writeText(combined.joinToString("\n") + "\n", Charsets.UTF_8)
-            }
+    private fun appendLines(lines: List<String>): List<String> {
+        val next = (recent + lines).takeLast(MAX_LINES)
+        runCatching {
+            logFile.parentFile?.mkdirs()
+            logFile.writeText(next.joinToString("\n", postfix = "\n"))
         }
-    }
-
-    private fun formatTimestamp(nowMs: Long): String = synchronized(timeFormat) {
-        timeFormat.format(Date(nowMs))
+        return next
     }
 
     companion object {
@@ -102,19 +105,19 @@ class LocalDiagnosticLog(context: Context) {
 }
 
 object DiagnosticRedactor {
-    private val hexTokenRegex = Regex("\\b[a-fA-F0-9]{32,128}\\b")
-    private val pairingCodeRegex = Regex("\\b[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{20}\\b")
-    private val groupedPairingRegex = Regex("\\b(?:[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}[\\s-]){4}[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}\\b")
+    private val hexTokenRegex = Regex("[a-fA-F0-9]{32,}")
+    private val pairingCodeRegex = Regex("(?:[A-HJ-NP-Z2-9]{4}[\\s-]*){4}[A-HJ-NP-Z2-9]{4}", RegexOption.IGNORE_CASE)
+    private val credential = Regex("""(?i)["']?(?:proof|signature|resumeKey|pairingCode|token|password)["']?\s*[:=].*""")
     private val urlFragmentRegex = Regex("#[^\\s\"'&]+")
     private val sdpSecretRegex = Regex("(a=(?:ice-pwd|ice-ufrag|fingerprint):)[^\\r\\n]+", RegexOption.IGNORE_CASE)
 
     fun sanitize(raw: String): String {
         if (raw.isEmpty()) return ""
         var out = raw.replace('\r', ' ').replace('\n', ' ')
+        out = credential.replace(out, "[redacted]")
         out = urlFragmentRegex.replace(out, "#[redacted]")
         out = sdpSecretRegex.replace(out, "$1[redacted]")
         out = hexTokenRegex.replace(out, "[redacted-hex]")
-        out = groupedPairingRegex.replace(out, "[redacted-code]")
         out = pairingCodeRegex.replace(out, "[redacted-code]")
         return out.take(400)
     }

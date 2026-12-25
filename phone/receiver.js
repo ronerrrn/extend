@@ -31,6 +31,6 @@ export class Receiver {
     await pc.setRemoteDescription({ type: 'offer', sdp })
     await pc.setLocalDescription(await pc.createAnswer())
     // The phone initiates the checks towards the known LAN host.
-    return pc.localDescription.sdp.replace(/^a=(?:candidate:.*|end-of-candidates)\r?\n/gm,'')
+    return pc.localDescription.sdp.replace(/^a=(?:candidate:.*|remote-candidates:.*|end-of-candidates)\r?\n/gm,'')
   }
 }

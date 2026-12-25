@@ -23,6 +23,7 @@ data class RawWebRtcStatsSample(
     val packetsReceived: Long? = null,
     val packetsLost: Long? = null,
     val framesDropped: Long? = null,
+    val renderGaps: Long? = null,
     val freezeCount: Long? = null,
     val totalFreezesDurationSec: Double? = null,
     val codecMimeType: String? = null,
@@ -47,11 +48,12 @@ data class ReceiverDiagnosticsSnapshot(
     val packetsLost: Long? = null,
     val packetLossPercent: Double? = null,
     val framesDropped: Long? = null,
+    val renderGaps: Long? = null,
     val freezeCount: Long? = null,
     val totalFreezeDurationMs: Double? = null,
     val decodeTimeMs: Double? = null,
 ) {
-    val effectiveFps: Double? get() = renderFps ?: decodeFps
+    val effectiveFps: Double? get() = renderFps
 
     companion object {
         val EMPTY = ReceiverDiagnosticsSnapshot()

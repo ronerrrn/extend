@@ -5,6 +5,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import io.extend.android.core.protocol.ExtendEndpoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -19,9 +21,12 @@ class SecureSessionStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val lock = Any()
 
-    fun saveResumeKey(endpoint: ExtendEndpoint, resumeKey: String) {
-        if (!HEX_64_REGEX.matches(resumeKey)) return
-        synchronized(lock) {
+    private var revision = 0L
+
+    suspend fun saveResumeKey(endpoint: ExtendEndpoint, resumeKey: String): Boolean {
+        if (!HEX_64_REGEX.matches(resumeKey)) return false
+        val expected = synchronized(lock) { ++revision }
+        val encoded = withContext(Dispatchers.IO) {
             runCatching {
                 val cipher = Cipher.getInstance(TRANSFORMATION)
                 cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
@@ -32,9 +37,14 @@ class SecureSessionStore(context: Context) {
                 packed[0] = iv.size.toByte()
                 System.arraycopy(iv, 0, packed, 1, iv.size)
                 System.arraycopy(encrypted, 0, packed, 1 + iv.size, encrypted.size)
-                val encoded = Base64.encodeToString(packed, Base64.NO_WRAP)
-                prefs.edit().putString(keyFor(endpoint), encoded).apply()
-            }
+                Base64.encodeToString(packed, Base64.NO_WRAP)
+            }.getOrNull()
+        } ?: return false
+        synchronized(lock) {
+            // A forget/revoke/new pairing while Keystore was busy wins.
+            if (expected != revision) return false
+            prefs.edit().putString(keyFor(endpoint), encoded).apply()
+            return true
         }
     }
 
@@ -67,26 +77,28 @@ class SecureSessionStore(context: Context) {
 
     fun clearResumeKey(endpoint: ExtendEndpoint) {
         synchronized(lock) {
+            revision++
             prefs.edit().remove(keyFor(endpoint)).apply()
         }
     }
 
     fun clearAll() {
         synchronized(lock) {
+            revision++
             prefs.edit().clear().apply()
         }
     }
 
     /**
-     * Synchronously marks an active WebRTC handshake/session so an abrupt native crash (e.g. SIGABRT)
-     * is detected on the next cold start and stale session resume keys are invalidated automatically.
+     * Marks an active WebRTC handshake/session so an abrupt native crash (e.g. SIGABRT)
+     * can be reported on the next cold start without discarding a verified pairing.
      */
     fun markSessionInFlight(endpoint: ExtendEndpoint, stage: String) {
         synchronized(lock) {
             prefs.edit()
                 .putString(KEY_IN_FLIGHT_ENDPOINT, endpoint.hostPort)
                 .putString(KEY_IN_FLIGHT_STAGE, stage.take(40))
-                .commit()
+                .apply()
         }
     }
 
@@ -96,13 +108,13 @@ class SecureSessionStore(context: Context) {
             prefs.edit()
                 .remove(KEY_IN_FLIGHT_ENDPOINT)
                 .remove(KEY_IN_FLIGHT_STAGE)
-                .commit()
+                .apply()
         }
     }
 
     /**
      * Checks whether the previous process exited abnormally while a WebRTC session was active.
-     * If so, revokes the stale resume key for that endpoint and returns `(hostPort, stage)`.
+     * If so, preserves the verified key until explicit deletion or rejection and returns `(hostPort, stage)`.
      */
     fun consumeUncleanSessionExit(): Pair<String, String>? = synchronized(lock) {
         val hostPort = prefs.getString(KEY_IN_FLIGHT_ENDPOINT, null) ?: return null
@@ -110,8 +122,7 @@ class SecureSessionStore(context: Context) {
         prefs.edit()
             .remove(KEY_IN_FLIGHT_ENDPOINT)
             .remove(KEY_IN_FLIGHT_STAGE)
-            .remove("resume_$hostPort")
-            .commit()
+            .apply()
         hostPort to stage
     }
 

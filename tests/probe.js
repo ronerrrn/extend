@@ -3,7 +3,7 @@ const { locate, bindCapture } = require('../app/display')
 const path = require('node:path')
 
 async function pattern() {
-  const target = locate()
+  const target = await locate()
   const win = new BrowserWindow({ ...target.display.bounds, frame: false, show: false,
     skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false } })
   await win.loadFile(path.join(__dirname,'pattern.html'))
@@ -48,7 +48,7 @@ async function measure(video, seconds) {
 
 if (process.argv.some(arg => arg.endsWith('probe.js'))) {
   app.whenReady().then(async () => {
-    const target = locate()
+    const target = await locate()
     console.log('VDD', target.name, target.display.id, target.display.bounds)
     const test = await pattern()
     const host = new BrowserWindow({ show:false, webPreferences: {backgroundThrottling:false} })

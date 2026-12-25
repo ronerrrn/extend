@@ -1,20 +1,20 @@
 const http = require('node:http')
-const fs = require('node:fs')
+const fs = require('node:fs/promises')
 const path = require('node:path')
 const { WebSocketServer, WebSocket } = require('ws')
-const qr = require('qrcode-generator')
 const { Pairing } = require('./pairing')
 const { Feedback } = require('./feedback')
-const { onLan, lanOffer } = require('./lan')
+const { onLan, lanOffer, validAnswer } = require('./lan')
 
-function assets() {
-  const files = {}
-  for (const file of ['index.html','phone.css','client.js','receiver.js','diagnostics.js']) {
-    files[file === 'index.html' ? '/' : '/'+file] = fs.readFileSync(path.join(__dirname,'../phone',file))
+async function assets() {
+  const paths = {
+    '/sha.js':require.resolve('js-sha256/build/sha256.min.mjs'),
+    '/metrics.js':path.join(__dirname,'metrics.js')
   }
-  files['/sha.js'] = fs.readFileSync(require.resolve('js-sha256/build/sha256.min.mjs'))
-  files['/metrics.js'] = fs.readFileSync(path.join(__dirname,'metrics.js'))
-  return files
+  for (const file of ['index.html','phone.css','client.js','receiver.js','diagnostics.js']) {
+    paths[file==='index.html'?'/':'/'+file]=path.join(__dirname,'../phone',file)
+  }
+  return Object.fromEntries(await Promise.all(Object.entries(paths).map(async ([name,file])=>[name,await fs.readFile(file)])))
 }
 
 class LocalServer {
@@ -27,13 +27,13 @@ class LocalServer {
     this.limit = new Map()
   }
   async start() {
-    const files = assets()
+    const files = await assets()
     const { address } = this.nic
     const host = address+':'+this.port
     this.origin = 'http://'+host
     const allowed = req => onLan(this.nic,req.socket.remoteAddress) && req.headers.host === host
-    const server = this.server = http.createServer({ requestTimeout:8000, headersTimeout:6000 },(req,res) => {
-      if (!allowed(req) || req.method !== 'GET' || !Object.hasOwn(files,req.url)) {
+    const server = this.server = http.createServer({ requestTimeout:8000, headersTimeout:6000, connectionsCheckingInterval:1000, maxHeaderSize:8192 },(req,res) => {
+      if (!allowed(req) || req.method !== 'GET' || req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0)!==0 || !Object.hasOwn(files,req.url)) {
         res.writeHead(404).end()
         return
       }
@@ -47,10 +47,24 @@ class LocalServer {
       res.end(files[req.url])
     })
     server.maxConnections = 32
-    this.wss = new WebSocketServer({ noServer:true, maxPayload:65536, perMessageDeflate:false })
+    server.maxRequestsPerSocket=64
+    server.setTimeout(10000,socket=>socket.destroy())
+    const pending=new Map()
+    server.on('connection',socket=>{
+      const ip=socket.remoteAddress
+      const count=pending.get(ip)||0
+      if (!onLan(this.nic,ip) || count>=12) return socket.destroy()
+      pending.set(ip,count+1)
+      socket.once('close',()=>{
+        const n=pending.get(ip)-1
+        if (n) pending.set(ip,n)
+        else pending.delete(ip)
+      })
+    })
+    this.wss = new WebSocketServer({ noServer:true, maxPayload:65536, maxFragments:128, maxBufferedChunks:512, perMessageDeflate:false })
     server.on('upgrade',(req,socket,head) => {
       if (!allowed(req) || req.url !== '/signal' || req.headers.origin !== this.origin ||
-          this.wss.clients.size >= 8 || !this.admit(socket.remoteAddress)) return socket.destroy()
+          req.headers['sec-websocket-protocol'] || this.wss.clients.size >= 8 || !this.admit(socket.remoteAddress)) return socket.destroy()
       this.wss.handleUpgrade(req,socket,head,ws => this.connect(ws,socket.remoteAddress))
     })
     await new Promise((resolve,reject) => {
@@ -71,41 +85,55 @@ class LocalServer {
   admit(ip) {
     const now = Date.now()
     const old = this.limit.get(ip)
+    if (!old && this.limit.size>=256) return false
+    if ([...this.wss.clients].filter(ws=>ws.pendingIp===ip).length>=2) return false
     if (!old || old.until < now) this.limit.set(ip,{count:0,until:now+30000})
     return ++this.limit.get(ip).count <= 12
   }
   invite() {
-    const image = qr(0,'M')
-    image.addData(this.origin+'/#'+this.pair.code)
-    image.make()
     this.status({ state:'waiting', url:this.origin, code:this.pair.code,
-      until:this.pair.until, qr:image.createDataURL(7,28) })
+      until:this.pair.until })
   }
   connect(ws, ip) {
     const id = this.pair.challenge()
-    const timeout = setTimeout(()=>ws.terminate(),8000)
+    ws.pendingIp=ip
+    let attempted=false
+    const timeout = setTimeout(()=>ws.terminate(),5000)
+    let deadline
+    let window=Date.now(), messages=0
+    const budget=()=>{
+      if (Date.now()-window>=1000) { window=Date.now(); messages=0 }
+      if (++messages<=12) return true
+      ws.terminate()
+      return false
+    }
+    ws.on('ping',budget)
     ws.on('error',()=>ws.terminate())
-    ws.on('pong',()=>{ if (this.peer?.ws === ws) this.peer.alive=true })
+    ws.on('pong',()=>{ if (budget() && this.peer?.ws === ws) this.peer.alive=true })
     ws.on('close',()=> {
       clearTimeout(timeout)
+      clearTimeout(deadline)
       if (this.peer?.ws === ws) this.drop()
     })
     ws.send(JSON.stringify({ type:'challenge', id, paired:!!this.pair.resume }))
     ws.on('message',(buf,binary) => {
       try {
-        if (binary) throw Error()
+        if (binary || ws.readyState!==WebSocket.OPEN || !budget() ||
+            (ws.pendingIp && (attempted || buf.length>512))) return ws.terminate()
         const msg = JSON.parse(buf.toString())
-        if (msg.type === 'join' && this.peer?.ws !== ws) {
+        if (msg.type === 'join' && ws.pendingIp) {
+          attempted=true
           if (!this.pair.accept(id,msg.proof)) return ws.close(4003,'Invalid or expired code')
           clearTimeout(timeout)
+          ws.pendingIp=null
+          deadline=setTimeout(()=>{ if (this.peer?.ws===ws && !this.peer.connected) this.drop() },20000)
           this.drop()
           this.peer = { id, ws, ip, alive:true, stage:'joining', feedback:new Feedback(this.pair.resume,id) }
           this.status({ state:'joining', ip })
           ws.send(JSON.stringify({type:'accepted'}))
           this.send({ type:'join', id })
         } else if (msg.type === 'answer' && this.peer?.ws === ws && this.peer.stage === 'offered' &&
-          this.pair.verify(id,msg.sdp,msg.signature) && !/^a=(candidate:|remote-candidates:)/im.test(msg.sdp) &&
-          /^a=recvonly\r?$/m.test(msg.sdp) && (msg.sdp.match(/^m=/gm)||[]).length === 1) {
+          this.pair.verify(id,msg.sdp,msg.signature) && validAnswer(msg.sdp)) {
           this.peer.stage='answered'
           this.send({ type:'answer', id, sdp:msg.sdp })
           if (this.inspecting) this.inspect(true)
@@ -126,7 +154,10 @@ class LocalServer {
     if (!this.peer || id !== this.peer.id) return
     const p = this.peer
     if (type === 'fail') return this.drop()
-    if (type === 'connected') return this.status({ state:'connected',ip:p.ip })
+    if (type === 'connected' && p.stage==='answered') {
+      p.connected=true
+      return this.status({ state:'connected',ip:p.ip })
+    }
     if (type !== 'offer' || p.stage !== 'joining' || p.ws.readyState !== WebSocket.OPEN) return
     const sdp = lanOffer(raw,this.nic.address)
     p.stage='offered'
@@ -148,6 +179,7 @@ class LocalServer {
   close() {
     clearInterval(this.timer)
     this.drop()
+    if (!this.wss) return
     for (const ws of this.wss.clients) ws.terminate()
     this.wss.close()
     this.server.close()

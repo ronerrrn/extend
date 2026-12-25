@@ -4,7 +4,8 @@ const { interfaces } = require('./lan')
 const { LocalServer } = require('./server')
 const { monitorResources } = require('./resources')
 const path = require('node:path')
-const fs = require('node:fs')
+const { recording } = require('./recording')
+const { displayState, serialQueue } = require('./display-state')
 const wait = ms => new Promise(resolve => setTimeout(resolve,ms))
 
 async function controller(show = true) {
@@ -20,16 +21,32 @@ async function controller(show = true) {
   const wc = win.webContents
   wc.setWindowOpenHandler(()=>({action:'deny'}))
   wc.on('will-navigate',e=>e.preventDefault())
-  const emit = data => { if (!wc.isDestroyed()) wc.send('event',data) }
-  const positionFile = path.join(app.getPath('userData'),'placement.json')
-  let server, active, nic, owned = false, attaching = false
-  let networks = interfaces().catch(()=>[])
+  const emit = data => { if (!wc.isDestroyed() && !wc.isCrashed()) wc.send('event',data) }
+  const stats=recording(path.join(app.getPath('userData'),'diagnostics'),
+    app.commandLine.getSwitchValue('record-stats'),()=>emit({type:'recordingError'}))
+  const screens=displayState(app.getPath('userData'),devices)
+  const enqueue=serialQueue()
+  let server, active, nic, closing=false, closed=false, release
+  // Don't convert a timeout or denied adapter query into "no network".
+  const networks = interfaces().catch(()=>null)
   let generation = 0
+  // Resolve only after the previous instance's display transaction has been checked.
+  const recovered=enqueue(()=>screens.restore(true)).then(()=>null,e=>e)
   let panelOpen = false, stopProbe
+  let recordingActive=false
+  function updateRecording() {
+    const enabled=!!(stats && server?.peer?.connected && server.inspecting)
+    if (enabled && !recordingActive) stats.begin()
+    recordingActive=enabled
+  }
   function updateInspection() {
     const enabled = !!(panelOpen && server && !win.isDestroyed() && !win.isMinimized())
     server?.inspect(enabled)
-    if (enabled && !stopProbe) stopProbe=monitorResources(data=>emit({type:'resources',data}))
+    updateRecording()
+    if (enabled && !stopProbe) stopProbe=monitorResources(data=>{
+      if (recordingActive) stats.write('system',data)
+      emit({type:'resources',data})
+    })
     if (!enabled && stopProbe) { stopProbe(); stopProbe=null }
   }
   const checkSender = event => {
@@ -41,117 +58,153 @@ async function controller(show = true) {
   function listen(name, handler) {
     ipcMain.on(name,(event,...args)=>{ if(event.sender === wc && event.senderFrame === wc.mainFrame) handler(...args) })
   }
-  function stop() {
+  function invalidate() {
     generation++
-    active = null
-    if (server) { server.close(); server = null }
+    active=null
+    if (server) { server.close(); server=null }
     updateInspection()
-    if (owned) {
-      const current = devices().find(d=>d.vdd && d.active)
-      if (current) {
-        try {
-          fs.writeFileSync(positionFile,JSON.stringify({x:current.x,y:current.y,width:current.width,height:current.height}))
-        } catch {}
-        devices('off')
-      }
-      owned = false
-    }
+  }
+  function stop() {
+    invalidate()
+    return enqueue(async()=>{ await screens.restore(); await stats?.flush() })
   }
   function fail(message) {
     emit({type:'error',message})
-    try { stop() } catch(e) { emit({type:'error',message:e.message}) }
+    stop().catch(e=>emit({type:'error',message:e.message}))
   }
   bindCapture(win,()=>active?.display.id)
   handle('init',async()=>{
+    const error=await recovered
+    if (error) throw error
     const cards = await networks
-    const vdd = devices().find(d=>d.vdd)
-    return { ips:cards.map(c=>c.address), display:vdd, software:process.argv.includes('--software') }
+    if (!cards) throw Error('Windows не вернула список сетевых адаптеров. Повторите запуск Extend.')
+    const vdd = (await devices()).find(d=>d.vdd)
+    return { recording:stats?.file, ips:cards.map(c=>c.address), display:vdd, software:process.argv.includes('--software') }
   })
-  handle('attach',async cfg=>{
-    if (attaching || owned) throw Error('Экран уже используется.')
+  handle('attach',cfg=>enqueue(async()=>{
+    const error=await recovered
+    if (error) throw error
+    if (closing || screens.owned) throw Error('Экран уже используется.')
     if (!['1920x1080','1600x900','1280x720','1080x1920','900x1600','720x1280'].includes(cfg.width+'x'+cfg.height)
       || ![30,60].includes(cfg.fps) || ![5,12,24].includes(cfg.mbps)) throw Error('Некорректный режим дисплея.')
-    attaching = true
     const token = ++generation
     try {
-      nic = (await networks).find(c=>c.address === cfg.ip)
+      nic = (await networks)?.find(c=>c.address === cfg.ip)
       if (!nic || token !== generation) throw Error('Нет физического подключения к локальной сети.')
-      const vdd = devices().find(d=>d.vdd)
-      if (!vdd) throw Error('Установите Virtual Display Driver по инструкции в README.')
-      if (vdd.primary || !vdd.monitor.includes('#MTT1337#')) throw Error('Проверьте MttVDD и основной экран.')
-      let pos = []
-      if (!vdd.active) {
-        try {
-          const saved = JSON.parse(fs.readFileSync(positionFile,'utf8'))
-          if (saved.width===cfg.width && saved.height===cfg.height && [saved.x,saved.y].every(Number.isInteger))
-            pos = [saved.x,saved.y]
-        } catch {}
-      }
-      owned = true
-      devices('on',cfg.width,cfg.height,...pos)
+      const list=await screens.attach(cfg)
       for (let i=0; i<20; ++i) {
         await wait(140)
         if (token !== generation) throw Error('Запуск отменён.')
-        try { active = locate(); break } catch (e) { if (i===19) throw e }
+        try {
+          const current=await locate(i===0 ? list : undefined)
+          if (token!==generation) throw Error('Запуск отменён.')
+          active=current
+          break
+        } catch (e) { if (i===19 || token!==generation) throw e }
       }
       return { name:active.name, hz:active.hz }
     } catch (e) {
-      if (owned) stop()
+      await screens.restore()
       throw e
-    } finally { attaching = false }
-  })
-  handle('listen',async()=>{
-    if (!active || server) throw Error('Нет доступного дисплея.')
-    server = new LocalServer(nic, signal=>emit({type:'signal',signal}), state=>emit({type:'status',...state}))
-    try { await server.start(); updateInspection() } catch(e) { stop(); throw e }
-  })
+    }
+  }))
+  handle('listen',()=>enqueue(async()=>{
+    if (closing || !active || server) throw Error('Нет доступного дисплея.')
+    const next=new LocalServer(nic, signal=>{
+      if (signal.type==='metrics' && recordingActive) stats.write('rx',signal.data)
+      emit({type:'signal',signal})
+    }, state=>{
+      updateRecording()
+      emit({type:'status',...state})
+    })
+    const token=generation
+    try {
+      await next.start()
+      if (token!==generation) throw Error('Запуск отменён.')
+      server=next
+      updateInspection()
+    } catch (e) {
+      next.close()
+      await screens.restore()
+      throw e
+    }
+  }))
   handle('stop',stop)
-  let closing = false
   listen('report',(type,id,raw)=>{
     if (closing) {
-      if (type === 'released') setTimeout(()=>{ if (!win.isDestroyed()) win.destroy() },220)
+      if (type === 'released') release?.()
+      return
+    }
+    if (type==='stats') {
+      if (recordingActive && id===server?.peer?.id) stats.write('tx',raw)
       return
     }
     if (type === 'ended') return fail('Захват остановлен Windows. Запустите экран снова.')
     try { server?.fromSender(type,id,raw) } catch(e) { fail(e.message) }
   })
   listen('reset',()=>server?.reset())
-  listen('settings',()=>shell.openExternal('ms-settings:display'))
+  listen('settings',()=>shell.openExternal('ms-settings:display').catch(()=>emit({type:'settingsError'})))
   listen('inspect',value=>{ panelOpen=value===true; updateInspection() })
   win.on('minimize',()=>{ emit({type:'paused',value:true}); updateInspection() })
   win.on('restore',()=>{ emit({type:'paused',value:false}); updateInspection() })
-  function topology() {
+  let checking=false, dirty=false
+  async function topology() {
     if (!active) return
-    try {
-      const current = locate()
-      if (current.display.id !== active.display.id || current.width !== active.width || current.height !== active.height)
-        throw Error('Изменилась конфигурация дисплея. Запустите экран снова.')
-      active = current
-    } catch(e) { fail(e.message) }
-  }
-  screen.on('display-removed',topology)
-  screen.on('display-added',topology)
-  screen.on('display-metrics-changed',topology)
-  powerMonitor.on('lock-screen',()=>{ if (active) fail('Сеанс завершён при блокировке Windows.') })
-  wc.on('render-process-gone',()=>win.destroy())
-  win.on('close',e=>{
-    if (!owned || wc.isDestroyed()) return
-    e.preventDefault()
-    if (closing) return
-    closing = true
-    // Drop the peer and wait for the renderer to release its capture track first.
-    generation++
-    active = null
-    if (server) { server.close(); server = null }
-    emit({type:'release'})
-    setTimeout(()=>{ if (!win.isDestroyed()) win.destroy() },1500)
-  })
-  win.on('closed',()=>{
-    try { stop() }
-    catch (e) {
-      if (show) dialog.showErrorBox('Extend','Проверьте виртуальный экран в параметрах Windows.\n'+e.message)
-      else console.error(e.message)
+    dirty=true
+    if (checking) return
+    checking=true
+    while (dirty && active) {
+      dirty=false
+      const token=generation
+      try {
+        const current=await locate()
+        if (token!==generation) continue
+        if (current.display.id!==active.display.id || current.width!==active.width || current.height!==active.height)
+          throw Error('Изменилась конфигурация дисплея. Запустите экран снова.')
+        active=current
+      } catch(e) { if (token===generation) fail(e.message) }
     }
+    checking=false
+  }
+  const events=['display-removed','display-added','display-metrics-changed']
+  for (const event of events) screen.on(event,topology)
+  const lock=()=>{ if (active || screens.owned) fail('Сеанс завершён при блокировке Windows.'); else generation++ }
+  powerMonitor.on('lock-screen',lock)
+
+  async function shutdown() {
+    if (closing) return
+    closing=true
+    const hadCapture=!!active
+    invalidate()
+    try {
+      if (hadCapture && !wc.isDestroyed() && !wc.isCrashed()) {
+        const released=new Promise(resolve=>{ release=resolve })
+        emit({type:'release'})
+        await Promise.race([released,wait(1500)])
+      }
+    } finally {
+      try { await stop() }
+      catch (e) {
+        if (show) await dialog.showMessageBox({type:'error',title:'Extend',message:e.message})
+        else console.error(e.message)
+      }
+      closed=true
+      if (!win.isDestroyed()) win.destroy()
+    }
+  }
+  const quit=e=>{
+    if (closed) return
+    e.preventDefault()
+    shutdown()
+  }
+  app.on('before-quit',quit)
+  wc.on('render-process-gone',shutdown)
+  win.on('close',quit)
+  win.on('closed',()=>{
+    for (const event of events) screen.off(event,topology)
+    powerMonitor.off('lock-screen',lock)
+    app.off('before-quit',quit)
+    shutdown()
   })
   await win.loadFile(path.join(__dirname,'index.html'))
   if (show) win.show()

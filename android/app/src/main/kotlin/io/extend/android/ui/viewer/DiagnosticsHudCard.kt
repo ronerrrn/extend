@@ -155,8 +155,8 @@ fun DiagnosticsHudCard(
                 valueStyle = valueStyle,
             )
             StatRow(
-                label = "Пропущено кадров",
-                value = stats.framesDropped?.toString() ?: "—",
+                label = "Пропуски / паузы >50 мс",
+                value = "${stats.framesDropped ?: "—"} / ${stats.renderGaps ?: "—"}",
                 labelStyle = labelStyle,
                 valueStyle = valueStyle,
             )

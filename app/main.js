@@ -6,7 +6,7 @@ if (!app.requestSingleInstanceLock()) app.quit()
 else {
   let main
   app.on('second-instance',()=>{
-    if (main) {
+    if (main && !main.isDestroyed()) {
       if (main.isMinimized()) main.restore()
       main.show()
       main.focus()
@@ -14,6 +14,6 @@ else {
   })
   app.whenReady().then(async()=>{
     main = (await controller()).win
-  }).catch(e=>{ dialog.showErrorBox('Extend',e.message); app.quit() })
+  }).catch(async e=>{ await dialog.showMessageBox({type:'error',title:'Extend',message:e.message}); app.quit() })
   app.on('window-all-closed',()=>app.quit())
 }

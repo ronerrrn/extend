@@ -165,7 +165,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         sessionController.setLocalDiagnosticsVisible(false)
         _viewerDiagnosticsVisible.value = false
         _viewerControlsVisible.value = false
-        sessionController.disconnect(clearSavedSession = true)
+        sessionController.disconnect(clearSavedSession = false)
         refreshResumableIds(historyStore.entries.value)
         _route.value = AppRoute.Home
     }
@@ -216,6 +216,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearHistory() {
+        secureSessionStore.clearAll()
         historyStore.clearAll()
         refreshResumableIds(emptyList())
     }

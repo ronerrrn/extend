@@ -20,7 +20,7 @@ for (const name of ['ws','qrcode-generator','js-sha256']) {
     copy(path.join(dir,file),path.join(app,dir,file))
   }
 }
-for (const file of ['scripts/install.ps1','tests/latency.html','README.md','PERFORMANCE.md','THIRD_PARTY.md']) {
+for (const file of ['scripts/install.ps1','tests/latency.html','tests/pattern.html','tests/phone-report.js','docs/BENCHMARKS.md','README.md','PERFORMANCE.md','THIRD_PARTY.md']) {
   if (fs.existsSync(file)) copy(file,path.join(output,file))
 }
 if (fs.existsSync('scripts/extend.ico')) copy('scripts/extend.ico',path.join(output,'Extend.ico'))

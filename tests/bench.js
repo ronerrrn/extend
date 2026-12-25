@@ -87,9 +87,9 @@ async function step(m) {
   child.send({type:'next'})
 }
 async function run() {
-  if (devices().some(d=>d.vdd && d.active)) throw Error('Close Extend before the benchmark')
+  if ((await devices()).some(d=>d.vdd && d.active)) throw Error('Close Extend before the benchmark')
   control = await controller(false)
-  const ready = Date.now()+18000
+  const ready = Date.now()+34000
   while(!await desktop('!$("#toggle").disabled')) {
     if (Date.now()>ready) throw Error('No LAN interface')
     await wait(200)
@@ -98,7 +98,7 @@ async function run() {
   if(arg('trial')) await desktop('('+trial.toString()+')('+JSON.stringify(arg('trial'))+')')
   await desktop('toggle()')
   if (!control.server) throw Error(await desktop('$("#error").textContent'))
-  console.log('Host PID',process.pid,'CPU threads',cpuCount,'refresh',locate().hz)
+  console.log('Host PID',process.pid,'CPU threads',cpuCount,'refresh',(await locate()).hz)
   const a=cpu()
   await wait(3000)
   console.log('Waiting CPU',JSON.stringify(load(a,cpu())))
@@ -111,7 +111,7 @@ async function run() {
   child.on('message',m=>step(m).catch(fail))
   child.on('exit',code=>{ if (!finishing) fail(Error('Viewer exited '+code)) })
   child.send({ origin:control.server.origin, code:control.server.pair.code,
-    bounds:locate().display.bounds, scenes:arg('scenes')||'static,move,scroll,video,pattern',
+    bounds:(await locate()).display.bounds, scenes:arg('scenes')||'static,move,scroll,video,pattern',
     duration:Number(arg('duration')||10), long:Number(arg('long')||0) })
 }
 async function finish(code) {
@@ -123,7 +123,7 @@ async function finish(code) {
     if (arg('trace') && await contentTracing.getTraceBufferUsage().catch(()=>null))
       await contentTracing.stopRecording(path.join(cache,label+'.perfetto-trace'))
   } catch(e) { console.error(e.message); code=1 }
-  finally { control?.stop(); app.exit(code) }
+  finally { try { await control?.stop() } catch(e) { console.error(e.message); code=1 }; app.exit(code) }
 }
 function fail(e) { console.error(e.message); finish(1) }
 setTimeout(()=>fail(Error('Timeout')), (Number(arg('long')||0)+Number(arg('duration')||10)*8+80)*1000)

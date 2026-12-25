@@ -1,6 +1,6 @@
 const { createHmac, timingSafeEqual } = require('node:crypto')
 const fields = ['decode','shown','width','height','decodeMs','jitterMs','bufferMs','variationMs',
-  'lost','loss','dropped','playerDrops','freezes','freezeMs']
+  'lost','loss','dropped','renderGaps','playerDrops','freezes','freezeMs']
 
 // Only the already authenticated socket can report. Never forward arbitrary JSON to the renderer.
 class Feedback {

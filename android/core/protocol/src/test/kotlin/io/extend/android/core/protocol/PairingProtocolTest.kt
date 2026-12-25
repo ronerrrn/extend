@@ -113,7 +113,7 @@ class PairingProtocolTest {
         val transport = FakeTransport()
         val events = ArrayList<SignalingEvent>()
         val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val offerSdp = "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n"
+        val offerSdp = "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\na=candidate:1 1 udp 100 192.168.1.5 5678 typ host\r\n"
         val answerRaw = "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=recvonly\r\na=candidate:1 1 udp 1 192.168.1.9 5555 typ host\r\na=end-of-candidates\r\n"
 
         val session = SignalingSession(
@@ -398,6 +398,51 @@ class PairingProtocolTest {
         assertTrue(serverSawPong)
         assertEquals("""{"type":"join","proof":"ok"}""", serverSawClientMsg)
         assertEquals(4003, clientCloseCode)
+    }
+
+    @Test
+    fun rejectsMalformedChallengesDuplicateFieldsAndNonVideoAnswers() {
+        assertTrue(SignalingCodec.decodeServerMessage("""{"type":"challenge","paired":true,"id":"0123456789abcdef"}""").isFailure)
+        assertTrue(SignalingCodec.decodeServerMessage("""{"type":"accepted","type":"accepted"}""").isFailure)
+        assertTrue(SdpSanitizer.sanitizeAndValidateAnswer("m=audio 9 UDP/TLS/RTP/SAVPF 96\r\na=recvonly\r\n").isFailure)
+    }
+
+    @Test
+    fun acceptsOnlyHostUdpCandidatesForTheConnectedPc() {
+        val host = "192.168.3.8"
+        val offer = "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=candidate:1 1 udp 100 $host 60212 typ host\r\n"
+        assertTrue(SdpSanitizer.isLocalOffer(offer, host))
+        for (ip in listOf("10.0.0.5", "172.20.1.1", "alias.local", "192.168.3.9")) {
+            assertFalse(SdpSanitizer.isLocalOffer(offer.replace(host, ip), host))
+        }
+        assertFalse(SdpSanitizer.isLocalOffer(offer.replace("udp", "tcp"), host))
+        assertFalse(SdpSanitizer.isLocalOffer(offer.replace("typ host", "typ srflx"), host))
+    }
+
+    @Test
+    fun duplicateSignedOfferCannotStartAnotherNegotiation() = runTest {
+        val transport = FakeTransport()
+        val events = mutableListOf<SignalingEvent>()
+        var negotiations = 0
+        val session = SignalingSession(this, transport, ExtendEndpoint("192.168.1.7"), code, null, events::add) {
+            negotiations++
+            Result.success("m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=recvonly\r\n")
+        }
+        session.start()
+        val listener = transport.listener!!
+        listener.onTextMessage("""{"type":"challenge","id":"$challengeId","paired":false}""")
+        val key = events.filterIsInstance<SignalingEvent.Authenticating>().single().provisionalKey
+        assertEquals(PairingCrypto.deriveResumeKey(code, challengeId), key)
+        listener.onTextMessage("""{"type":"accepted"}""")
+        val sdp = "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=candidate:1 1 udp 100 192.168.1.7 5678 typ host\r\n"
+        val sig = PairingCrypto.hmacSha256Hex(key, "offer:$challengeId:$sdp")
+        val wire = MinimalJson.writeObject(listOf("type" to "offer", "sdp" to sdp, "signature" to sig))
+        listener.onTextMessage(wire)
+        advanceUntilIdle()
+        listener.onTextMessage(wire)
+        advanceUntilIdle()
+        assertEquals(1, negotiations)
+        assertEquals(1002, transport.closedCode)
     }
 
     private class FakeTransport : SignalingTransport {

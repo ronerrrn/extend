@@ -11,10 +11,17 @@ android {
         applicationId = "io.extend.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 300
-        versionName = "0.3.0"
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        versionCode = 301
+        versionName = "0.3.1"
+    }
+
+    // Keep an all-in-one APK for sideloading, plus smaller single-ABI builds.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = true
         }
     }
 
@@ -51,6 +58,13 @@ android {
                 useDebugSigningForRelease -> signingConfig = signingConfigs.getByName("debug")
             }
         }
+        // Install beside a published app without its signing key or data.
+        create("local") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".local"
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     buildFeatures {
@@ -64,6 +78,9 @@ android {
     }
 
     packaging {
+        // AGP's universal split otherwise also includes unsupported 32-bit x86.
+        jniLibs.excludes += "lib/x86/**"
+        jniLibs.useLegacyPackaging = true
         resources {
             excludes += setOf(
                 "/META-INF/{AL2.0,LGPL2.1}",

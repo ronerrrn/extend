@@ -2,7 +2,7 @@ const $ = s=>document.querySelector(s)
 const api = window.extend
 const panel = createPanel(api)
 let running = false, busy = false, until = 0, software = false
-let countdown
+let countdown, recording
 function write(selector,value) {
   const element=$(selector)
   if (element.textContent!==value) element.textContent=value
@@ -14,6 +14,7 @@ const sender = new Sender((...args)=>api.report(...args), stats=>{
   write('#codec',stats?.codec || '—')
   const title=stats?.width ? (stats.encoder||'')+' · '+stats.width+' × '+stats.height : ''
   if ($('#codec').title!==title) $('#codec').title=title
+  if (recording && stats && $('#diagnostics').open) api.report('stats',sender.id,stats)
   panel.tx(stats)
 })
 function error(message='') {
@@ -38,7 +39,7 @@ function page(id) {
 }
 function idle() {
   page('idle')
-  $('#display').textContent = 'Монитор отключён'
+  $('#display').textContent = 'Сеанс остановлен'
   $('#title').textContent = 'Второй экран'
   $('#detail').textContent = 'Подключите телефон к той же сети, что и ПК.'
 }
@@ -47,6 +48,8 @@ function tick() {
   $('#time').textContent = Math.floor(t/60)+':'+String(t%60).padStart(2,'0')
 }
 api.events(msg=>{
+  if (msg.type==='recordingError') return write('#recording','Не удалось записать показатели.')
+  if (msg.type==='settingsError') return error('Не удалось открыть параметры Windows.')
   if (msg.type === 'resources') return panel.system(msg.data)
   if (msg.type === 'paused') { sender.paused=msg.value; return }
   if (msg.type === 'signal' && msg.signal.type==='metrics') {
@@ -74,7 +77,16 @@ api.events(msg=>{
     page('invite')
     $('#title').textContent = 'Сканируйте QR-код'
     $('#detail').textContent = 'Или откройте адрес в Chrome и введите код.'
-    $('#qr').src = msg.qr
+    // Generate the invite locally in the sandboxed UI, only while waiting.
+    try {
+      const image=qrcode(0,'M')
+      image.addData(msg.url+'/#'+msg.code)
+      image.make()
+      $('#qr').src=image.createDataURL(7,28)
+    } catch {
+      $('#qr').removeAttribute('src')
+      error('Не удалось создать QR-код. Подключитесь по адресу и коду.')
+    }
     $('#url').textContent = msg.url
     $('#code').textContent = msg.code.match(/.{4}/g).join(' ')
     until = msg.until
@@ -119,7 +131,9 @@ async function toggle() {
 $('#toggle').onclick = toggle
 $('#settings').onclick = ()=>api.settings()
 for (const el of document.querySelectorAll('.new')) el.onclick=()=>api.reset()
-api.init().then(({ips,display,software:cpu})=>{
+api.init().then(({ips,display,software:cpu,recording:file})=>{
+  recording=!!file
+  if (file) write('#recording','Запись при открытой панели в '+file)
   software = cpu
   if (cpu) $('#fps').value = '30'
   for (const ip of ips) $('#ip').add(new Option(ip,ip))

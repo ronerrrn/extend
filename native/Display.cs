@@ -59,7 +59,7 @@ class Display {
 
     public string name, label, id, monitor;
     public bool active, primary, vdd;
-    public int x, y, width, height, hz;
+    public int x, y, width, height, hz, orientation, bpp;
     static List<Display> All() {
         var screens = new List<Display>();
         var dev = new Device { size = Marshal.SizeOf(typeof(Device)) };
@@ -72,7 +72,8 @@ class Display {
                 name=dev.name, label=dev.label, id=dev.id, monitor=found ? mon.id : "",
                 vdd=dev.label == "Virtual Display Driver" && dev.id.StartsWith(@"Root\MttVDD", StringComparison.OrdinalIgnoreCase),
                 primary=(dev.flags & 4) != 0, active=active,
-                x=mode.x, y=mode.y, width=mode.width, height=mode.height, hz=mode.hz
+                x=mode.x, y=mode.y, width=mode.width, height=mode.height, hz=mode.hz,
+                orientation=mode.orientation, bpp=mode.bpp
             });
         }
         return screens;
@@ -81,14 +82,18 @@ class Display {
         var targets = screens.Where(s => s.vdd).ToList();
         if (targets.Count != 1) throw new Exception("Expected exactly one MttVDD adapter, found " + targets.Count);
         var target = targets[0];
-        if (target.primary || !screens.Any(s => s.active && s.primary && !s.vdd))
+        if (!target.monitor.Contains("#MTT1337#") || target.primary || !screens.Any(s => s.active && s.primary && !s.vdd))
             throw new Exception("Keep the physical screen as primary");
         return target;
     }
     static void Set(string[] args) {
         var screens = All();
         var target = Target(screens);
-        bool enable = args[0] == "on";
+        bool restore = args[0] == "restore";
+        bool enable = args[0] == "on" || restore;
+        if (restore && !target.active) throw new Exception("VDD no longer active");
+        if ((restore || (args[0]=="off" && args.Length==2)) && args[args.Length-1]!=target.monitor)
+            throw new Exception("VDD identity changed");
         const int position=0x20, widthFlag=0x80000, heightFlag=0x100000, frequency=0x400000, orientation=0x80;
         var mode = new Mode { size=220, fields=position | widthFlag | heightFlag };
         if (enable) {
@@ -100,9 +105,14 @@ class Display {
             var edge = screens.Where(s=>s.active && !s.vdd).OrderByDescending(s=>s.x+s.width).First();
             mode.x = target.active ? target.x : edge.x+edge.width;
             mode.y = target.active ? target.y : edge.y;
-            if (args.Length == 5 && !target.active) {
+            if (restore || (args.Length == 5 && !target.active)) {
                 mode.x=int.Parse(args[3]);
                 mode.y=int.Parse(args[4]);
+            }
+            if (restore) {
+                mode.hz=int.Parse(args[5]);
+                mode.orientation=int.Parse(args[6]);
+                mode.bpp=int.Parse(args[7]);
             }
         } else if (!target.active) return;
 
@@ -130,7 +140,8 @@ class Display {
     static int Main(string[] args) {
         try {
             if (args.Length > 0) {
-                if ((args[0]=="on" && (args.Length == 3 || args.Length == 5)) || (args[0]=="off" && args.Length==1)) Set(args);
+                if ((args[0]=="on" && (args.Length == 3 || args.Length == 5)) ||
+                    (args[0]=="off" && args.Length<=2) || (args[0]=="restore" && args.Length==9)) Set(args);
                 else throw new Exception("Usage: display [on width height [x y] | off]");
             }
             Console.WriteLine(new JavaScriptSerializer().Serialize(All()));

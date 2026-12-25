@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import org.webrtc.SurfaceViewRenderer
 import kotlin.math.min
 
@@ -41,8 +42,7 @@ class ExtendSessionController(
     preferHardwareH264Provider: () -> Boolean,
 ) {
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val stateLock = Any()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _sessionState = MutableStateFlow<DisplaySessionState>(DisplaySessionState.Idle)
     val sessionState: StateFlow<DisplaySessionState> = _sessionState.asStateFlow()
@@ -66,7 +66,7 @@ class ExtendSessionController(
         secureSessionStore.consumeUncleanSessionExit()?.let { (hostPort, stage) ->
             diagnosticLog.record(
                 "RECOVERY",
-                "Previous session on $hostPort ended abnormally at stage=$stage; stale resume key cleared",
+                "Previous session on $hostPort ended abnormally at stage=$stage",
             )
         }
     }
@@ -79,7 +79,7 @@ class ExtendSessionController(
         override fun onAvailable(network: Network) {
             scope.launch {
                 val ep = activeEndpoint ?: return@launch
-                if (inBackground || activeSession != null) return@launch
+                if (inBackground || activeSession != null || _sessionState.value is DisplaySessionState.Failed) return@launch
                 if (activeResumeKey != null || pendingPairingCode != null) {
                     reconnectJob?.cancel()
                     startAttempt(ep)
@@ -219,6 +219,7 @@ class ExtendSessionController(
         backgroundSuspendJob?.cancel()
         backgroundSuspendJob = null
         val ep = activeEndpoint ?: return
+        if (_sessionState.value is DisplaySessionState.Failed) return
         if (activeSession == null && (activeResumeKey != null || pendingPairingCode != null)) {
             reconnectFailures = 0
             startAttempt(ep)
@@ -243,6 +244,7 @@ class ExtendSessionController(
         localStatsCalculator.reset()
         desktopStatsCalculator.reset()
 
+        _diagnostics.value = ReceiverDiagnosticsSnapshot.EMPTY
         val currentState = _sessionState.value
         if (hasStreamedInSession && currentState is DisplaySessionState.Streaming) {
             _sessionState.value = currentState.copy(
@@ -257,20 +259,23 @@ class ExtendSessionController(
             )
         }
 
-        val transport = LanWebSocketClient()
+        val transport = LanWebSocketClient(socketProvider = {
+            requireNotNull(connectivityManager).openLanSocket(endpoint.host)
+        })
         var sessionRef: SignalingSession? = null
         val session = SignalingSession(
-            scope = scope,
+            scope = scope + Dispatchers.IO,
             transport = transport,
             endpoint = endpoint,
             initialPairingCode = pendingPairingCode,
             initialResumeKey = activeResumeKey,
             onEvent = { event ->
                 val current = sessionRef ?: return@SignalingSession
-                handleSignalingEvent(endpoint, current, event)
+                scope.launch { handleSignalingEvent(endpoint, current, event) }
             },
             onOffer = { offerSdp ->
-                engine.negotiateOffer(offerSdp)
+                if (activeSession !== sessionRef) Result.failure(IllegalStateException("Сеанс прерван"))
+                else engine.negotiateOffer(offerSdp)
             },
         )
         sessionRef = session
@@ -297,6 +302,8 @@ class ExtendSessionController(
                 updateConnectingStage(endpoint, SessionStage.AUTHENTICATING)
             }
             is SignalingEvent.Authenticating -> {
+                // In-memory only. A lost "accepted" can follow a consumed code.
+                activeResumeKey = event.provisionalKey
                 updateConnectingStage(endpoint, SessionStage.AUTHENTICATING)
             }
             is SignalingEvent.Authenticated -> {
@@ -304,13 +311,12 @@ class ExtendSessionController(
                 pendingPairingCode = null
                 // Do NOT persist resumeKey to Keystore until video streaming is actually verified
                 // on the first rendered frame, preventing broken sessions from appearing as active.
-                historyStore.recordConnection(endpoint)
-                secureSessionStore.markSessionInFlight(endpoint, SessionStage.NEGOTIATING_WEBRTC.name)
                 diagnosticLog.record("SIGNAL", "Authenticated on ${endpoint.hostPort}; entering WebRTC negotiation")
                 updateConnectingStage(endpoint, SessionStage.NEGOTIATING_WEBRTC)
             }
             SignalingEvent.OfferReceived -> {
                 secureSessionStore.markSessionInFlight(endpoint, SessionStage.NEGOTIATING_WEBRTC.name)
+                historyStore.recordConnection(endpoint)
                 diagnosticLog.record("SIGNAL", "Signed WebRTC offer received")
                 updateConnectingStage(endpoint, SessionStage.NEGOTIATING_WEBRTC)
             }
@@ -345,7 +351,7 @@ class ExtendSessionController(
                 )
             }
             is SignalingEvent.Disconnected -> {
-                diagnosticLog.record("SIGNAL", "Disconnected recoverable=${event.recoverable}: ${event.reason}")
+                diagnosticLog.record("SIGNAL", "Disconnected recoverable=${event.recoverable}")
                 if (!event.recoverable) {
                     teardownActiveTransport()
                     secureSessionStore.clearSessionInFlight()
@@ -369,14 +375,13 @@ class ExtendSessionController(
         when (state) {
             PeerLinkState.CONNECTED -> {
                 iceDisconnectJob?.cancel()
-                reconnectFailures = 0
                 updateStatsLoops()
             }
             PeerLinkState.DISCONNECTED -> {
                 iceDisconnectJob?.cancel()
                 iceDisconnectJob = scope.launch {
                     delay(ICE_DISCONNECT_GRACE_MS)
-                    if (activeEndpoint == ep && !inBackground) {
+                    if (activeEndpoint == ep) {
                         scheduleReconnect(ep, "Потерян видеопоток WebRTC")
                     }
                 }
@@ -389,15 +394,22 @@ class ExtendSessionController(
     }
 
     private fun handleFirstVideoFrame() {
+        if (activeSession == null) return
         val ep = activeEndpoint ?: return
         watchdogJob?.cancel()
         iceDisconnectJob?.cancel()
         reconnectFailures = 0
         hasStreamedInSession = true
         // Persist resumeKey only now that WebRTC media decoding and rendering are verified working.
-        activeResumeKey?.let { key -> secureSessionStore.saveResumeKey(ep, key) }
+        activeResumeKey?.let { key ->
+            scope.launch {
+                if (secureSessionStore.saveResumeKey(ep, key)) {
+                    // Refresh resumability only after a successful encrypted write.
+                    historyStore.recordConnection(ep)
+                }
+            }
+        }
         secureSessionStore.markSessionInFlight(ep, "STREAMING")
-        historyStore.recordConnection(ep)
         diagnosticLog.record("SESSION", "Streaming active on ${ep.hostPort}")
         val prev = _sessionState.value as? DisplaySessionState.Streaming
         _sessionState.value = DisplaySessionState.Streaming(
@@ -420,14 +432,15 @@ class ExtendSessionController(
     }
 
     private fun scheduleReconnect(endpoint: ExtendEndpoint, reason: String) {
-        if (inBackground || activeEndpoint != endpoint) return
+        if (activeEndpoint != endpoint || activeSession == null) return
         teardownActiveTransport()
+        if (inBackground) return
 
         // If we never streamed yet in this session attempt (fresh code or saved session from Home),
         // fail cleanly after a few quick tries so the user sees an informative error.
         if (!hasStreamedInSession && reconnectFailures >= MAX_INITIAL_ATTEMPTS) {
             secureSessionStore.clearSessionInFlight()
-            diagnosticLog.record("SESSION", "Initial connection failed after retries: $reason")
+            diagnosticLog.record("SESSION", "Initial connection failed after retries")
             _sessionState.value = DisplaySessionState.Failed(
                 endpoint = endpoint,
                 failure = SessionFailure(
@@ -486,9 +499,12 @@ class ExtendSessionController(
                 localStatsCalculator.reset()
                 localStatsJob = scope.launch {
                     while (isActive && localDiagnosticsVisible && !inBackground) {
+                        val session = activeSession ?: break
                         engine.collectStats { sample ->
-                            if (sample != null && localDiagnosticsVisible && !inBackground) {
-                                _diagnostics.value = localStatsCalculator.update(sample)
+                            scope.launch {
+                                if (sample != null && localDiagnosticsVisible && !inBackground && session === activeSession) {
+                                    _diagnostics.value = localStatsCalculator.update(sample)
+                                }
                             }
                         }
                         delay(LOCAL_STATS_INTERVAL_MS)
@@ -507,10 +523,13 @@ class ExtendSessionController(
                     while (isActive && desktopDiagnosticsSubscribed && !inBackground) {
                         val session = activeSession ?: break
                         engine.collectStats { sample ->
-                            if (sample != null && desktopDiagnosticsSubscribed && !inBackground && activeSession === session) {
-                                val snapshot = desktopStatsCalculator.update(sample)
-                                val json = WebRtcStatsCalculator.toDesktopFeedbackJson(snapshot)
-                                session.sendDesktopDiagnostics(json)
+                            scope.launch {
+                                if (sample != null && desktopDiagnosticsSubscribed && !inBackground && activeSession === session) {
+                                    val snapshot = desktopStatsCalculator.update(sample)
+                                    scope.launch(Dispatchers.IO) {
+                                        session.sendDesktopDiagnostics(WebRtcStatsCalculator.toDesktopFeedbackJson(snapshot))
+                                    }
+                                }
                             }
                         }
                         delay(DESKTOP_STATS_INTERVAL_MS)
@@ -530,7 +549,7 @@ class ExtendSessionController(
         desktopStatsJob = null
     }
 
-    private fun teardownActiveTransport() = synchronized(stateLock) {
+    private fun teardownActiveTransport() {
         reconnectJob?.cancel()
         reconnectJob = null
         watchdogJob?.cancel()

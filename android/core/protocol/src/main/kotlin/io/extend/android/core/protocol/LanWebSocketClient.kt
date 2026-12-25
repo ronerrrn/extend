@@ -27,16 +27,19 @@ import kotlin.concurrent.thread
 class LanWebSocketClient internal constructor(
     private val connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
     private val readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
-    private val allowLoopbackForTests: Boolean = false,
+    private val allowLoopbackForTests: Boolean,
+    private val socketProvider: () -> Socket = { Socket() },
 ) : SignalingTransport {
 
     constructor(
         connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
         readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
+        socketProvider: () -> Socket = { Socket() },
     ) : this(
         connectTimeoutMs = connectTimeoutMs,
         readTimeoutMs = readTimeoutMs,
         allowLoopbackForTests = false,
+        socketProvider = socketProvider,
     )
 
     private val random = SecureRandom()
@@ -50,7 +53,7 @@ class LanWebSocketClient internal constructor(
     private var output: OutputStream? = null
 
     override fun connect(endpoint: ExtendEndpoint, listener: SignalingTransport.Listener) {
-        closed.set(false)
+        if (closed.get()) return
         val ipBytes = resolveAllowedIpv4(endpoint.host)
         if (ipBytes == null) {
             listener.onFailure(
@@ -62,7 +65,7 @@ class LanWebSocketClient internal constructor(
         thread(
             start = true,
             isDaemon = true,
-            name = "extend-ws-${endpoint.host}:${endpoint.port}",
+            name = "extend-ws",
         ) {
             runConnectionLoop(endpoint, ipBytes, listener)
         }
@@ -76,17 +79,8 @@ class LanWebSocketClient internal constructor(
 
     override fun close(code: Int, reason: String) {
         if (!closed.compareAndSet(false, true)) return
-        runCatching {
-            val reasonBytes = reason.toByteArray(Charsets.UTF_8)
-            val safeReasonLen = minOf(reasonBytes.size, 123)
-            val payload = ByteArray(2 + safeReasonLen)
-            payload[0] = ((code ushr 8) and 0xFF).toByte()
-            payload[1] = (code and 0xFF).toByte()
-            if (safeReasonLen > 0) {
-                System.arraycopy(reasonBytes, 0, payload, 2, safeReasonLen)
-            }
-            sendFrameRaw(OPCODE_CLOSE, payload)
-        }
+        // Closing the socket also interrupts connect/read and a blocked writer.
+        // Never block the UI or a native callback waiting for a close handshake.
         closeSocketQuietly()
     }
 
@@ -104,14 +98,14 @@ class LanWebSocketClient internal constructor(
         ipBytes: ByteArray,
         listener: SignalingTransport.Listener,
     ) {
-        var opened = false
         try {
             val address = InetAddress.getByAddress(ipBytes)
-            val sock = Socket()
+            val sock = socketProvider()
+            socket = sock
+            if (closed.get()) return
             sock.tcpNoDelay = true
             sock.connect(InetSocketAddress(address, endpoint.port), connectTimeoutMs)
             sock.soTimeout = readTimeoutMs
-            socket = sock
 
             val input = BufferedInputStream(sock.getInputStream(), 8192)
             val out = sock.getOutputStream()
@@ -123,19 +117,10 @@ class LanWebSocketClient internal constructor(
                 return
             }
 
-            opened = true
             listener.onOpen()
             readFrames(input, listener)
         } catch (t: Throwable) {
-            if (!closed.get()) {
-                closed.set(true)
-                closeSocketQuietly()
-                if (opened) {
-                    listener.onFailure(t)
-                } else {
-                    listener.onFailure(t)
-                }
-            }
+            if (closed.compareAndSet(false, true)) listener.onFailure(t)
         } finally {
             closeSocketQuietly()
         }
@@ -166,7 +151,7 @@ class LanWebSocketClient internal constructor(
         val statusLine = readAsciiLine(input)
             ?: throw EOFException("Сервер закрыл соединение во время рукопожатия")
         if (!statusLine.startsWith("HTTP/1.1 101 ") && !statusLine.startsWith("HTTP/1.0 101 ")) {
-            throw IOException("Отклонено сервером Extend: $statusLine")
+            throw IOException("Отклонено сервером Extend")
         }
 
         val headers = HashMap<String, String>()
@@ -189,7 +174,7 @@ class LanWebSocketClient internal constructor(
         val expectedAccept = computeWebSocketAccept(wsKey)
 
         if (!"websocket".equals(upgrade, ignoreCase = true) ||
-            connection == null || !connection.lowercase().contains("upgrade") ||
+            connection == null || connection.split(',').none { it.trim().equals("upgrade", ignoreCase = true) } ||
             accept != expectedAccept
         ) {
             throw IOException("Некорректный WebSocket-ответ сервера")
@@ -201,6 +186,7 @@ class LanWebSocketClient internal constructor(
         listener: SignalingTransport.Listener,
     ) {
         var fragmentBuffer: ByteArrayOutputStream? = null
+        var fragments = 0
 
         while (!closed.get()) {
             val b0 = input.read()
@@ -245,6 +231,8 @@ class LanWebSocketClient internal constructor(
                 throw IOException("Превышен максимальный размер сообщения WebSocket")
             }
 
+            if (!isControl && ++fragments > 128) throw IOException("Слишком много фрагментов")
+            if (!isControl && fin) fragments = 0
             val payload = ByteArray(payloadLen.toInt())
             readFully(input, payload)
 
@@ -276,7 +264,7 @@ class LanWebSocketClient internal constructor(
                 OPCODE_TEXT -> {
                     if (fragmentBuffer != null) throw IOException("Незавершённое фрагментированное сообщение")
                     if (fin) {
-                        listener.onTextMessage(String(payload, Charsets.UTF_8))
+                        listener.onTextMessage(payload.decodeToString(throwOnInvalidSequence = true))
                     } else {
                         fragmentBuffer = ByteArrayOutputStream(payload.size).apply { write(payload) }
                     }
@@ -288,7 +276,7 @@ class LanWebSocketClient internal constructor(
                     }
                     buf.write(payload)
                     if (fin) {
-                        val text = buf.toString(Charsets.UTF_8.name())
+                        val text = buf.toByteArray().decodeToString(throwOnInvalidSequence = true)
                         fragmentBuffer = null
                         listener.onTextMessage(text)
                     }

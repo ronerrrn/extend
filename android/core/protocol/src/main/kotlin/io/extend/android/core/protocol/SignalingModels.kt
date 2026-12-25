@@ -38,7 +38,7 @@ sealed interface ClientMessage {
 }
 
 object SignalingCodec {
-    private val hex48OrMore = Regex("^[a-f0-9]{16,128}$")
+    private val challengeId = Regex("^[a-f0-9]{48}$")
     private val hex64 = Regex("^[a-f0-9]{64}$")
 
     fun decodeServerMessage(rawJson: String): Result<ServerMessage> = runCatching {
@@ -48,7 +48,7 @@ object SignalingCodec {
             "challenge" -> {
                 val id = obj["id"] as? String ?: throw IllegalArgumentException("Missing challenge id")
                 val paired = obj["paired"] as? Boolean ?: throw IllegalArgumentException("Missing paired flag")
-                require(hex48OrMore.matches(id)) { "Invalid challenge id format" }
+                require(challengeId.matches(id)) { "Invalid challenge id format" }
                 ServerMessage.Challenge(id = id, paired = paired)
             }
             "accepted" -> ServerMessage.Accepted

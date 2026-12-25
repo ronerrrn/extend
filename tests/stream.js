@@ -6,6 +6,8 @@ const { devices } = require('../app/display')
 const { pattern, measure } = require('./probe')
 require(appDir+'/runtime').configureStreaming(app.commandLine)
 const fs = require('node:fs')
+const path = require('node:path')
+app.setPath('userData',path.resolve('.cache','stream-host'))
 const wait = ms => new Promise(resolve=>setTimeout(resolve,ms))
 let control, card, client
 // Keep the test runner alive until the post-close display assertion has run.
@@ -24,26 +26,33 @@ function log(win,label) {
   })
 }
 async function run() {
-  if (devices().some(d=>d.vdd && d.active)) throw Error('Close Extend before the test')
+  if ((await devices()).some(d=>d.vdd && d.active)) throw Error('Close Extend before the test')
   control = await controller(false)
   const { win } = control
   if (process.argv.includes('--preview')) win.showInactive()
   const desktop = code => win.webContents.executeJavaScript(code,true)
   log(win,'desktop')
-  await until(()=>desktop('!$("#toggle").disabled'),18000)
+  await until(()=>desktop('!$("#toggle").disabled'),34000)
   const res = process.argv.includes('--portrait') ? 3 : process.argv.includes('--software') ? 2 : 0
   await desktop('$("#resolution").selectedIndex='+res)
   await desktop('toggle()')
   console.log('Start',await desktop('[$("#display").textContent,$("#error").textContent]'))
   if (!control.server) throw Error('Server unavailable')
+  await until(()=>desktop('$("#qr").complete && $("#qr").naturalWidth>0'))
   card = await pattern()
   await wait(400)
   const server = control.server
   const url = server.origin+'/#'+server.pair.code
   const legacy=process.argv.includes('--legacy-client')
+  const record=app.commandLine.hasSwitch('record-stats')
+  const fullReport=record && process.argv.includes('--long')
   if (legacy || process.argv.includes('--panel')) {
     if (!require('node:fs').existsSync('.cache')) fs.mkdirSync('.cache')
-    win.showInactive()
+    // Minimize intentionally pauses telemetry. Keep the 75 s measurement
+    // window off the desktop, test minimize/restore in the short run.
+    if (!fullReport) win.showInactive()
+    win.on('minimize',()=>console.log('Controller minimized'))
+    win.on('restore',()=>console.log('Controller restored'))
     await desktop('$("#diagnostics").open=true')
   }
   if (process.argv.includes('--preview')) {
@@ -80,7 +89,7 @@ async function run() {
   console.log('Receiver',await browser('[typeof RTCPeerConnection,window.isSecureContext,document.querySelector("#message").textContent]'))
   await until(()=>browser('document.body.classList.contains("live")'),16000)
   await wait(1800)
-  const seconds = process.argv.includes('--long') ? 60 : 8
+  const seconds = fullReport ? 75 : process.argv.includes('--long') ? 60 : 8
   const results = await browser('('+measure.toString()+')(document.querySelector("video"),'+seconds+')')
   console.log('WebRTC',results)
   console.log('Stats',await desktop('[document.querySelector("footer").innerText,$("#codec").title]'))
@@ -93,15 +102,32 @@ async function run() {
     console.log(data)
     if (!/Декодирование\s+[\d.]+ FPS/.test(data) || !/CPU Extend\s+[\d.]+%/.test(data))
       throw Error('Missing local or receiver metrics')
-    fs.writeFileSync('.cache/panel.png',(await win.webContents.capturePage()).toPNG())
+    if (process.argv.includes('--preview'))
+      fs.writeFileSync('.cache/panel.png',(await win.webContents.capturePage()).toPNG())
+    if (record) {
+      const file=await desktop('document.querySelector("#recording").textContent.split(" в ").at(-1)')
+      const rows=fs.readFileSync(file,'utf8').trim().split(/\r?\n/).map(line=>JSON.parse(line))
+      if (!rows.some(r=>r.kind==='rx' && r.shown>0) || !rows.some(r=>r.kind==='tx' && r.fps>0))
+        throw Error('Missing recorded stream metrics')
+      if (fullReport) {
+        const report=require('./phone-report').summary(rows.filter(r=>r.run===1))
+        console.log('60 s report',report)
+        if (!(report.txSeconds>=57 && report.rxSeconds>=57 &&
+              report.txMaxGapMs<=5000 && report.rxMaxGapMs<=5000))
+          throw Error('Incomplete recording after warmup')
+      }
+      console.log('Recording verified')
+    }
     await desktop('$("#diagnostics").open=false')
     await until(()=>!server.inspecting)
     await desktop('$("#diagnostics").open=true')
     await until(()=>server.inspecting)
-    win.minimize()
-    await until(()=>!server.inspecting)
-    win.restore()
-    await until(()=>server.inspecting)
+    if (!fullReport) {
+      win.minimize()
+      await until(()=>!server.inspecting)
+      win.restore()
+      await until(()=>server.inspecting)
+    }
     await desktop('$("#diagnostics").open=false')
   } else if (await browser('typeof globalThis.extendMetrics!=="undefined"')) {
     throw Error('Receiver metrics loaded while panel closed')
@@ -122,17 +148,20 @@ async function run() {
   client.destroy()
   if (process.argv.includes('--close-window')) {
     win.close()
-    await until(()=>win.isDestroyed())
+    await until(()=>win.isDestroyed(),25000)
   }
   else await desktop('toggle()')
-  if (devices().some(d=>d.vdd && d.active)) throw Error('VDD remained on')
+  if ((await devices()).some(d=>d.vdd && d.active)) throw Error('VDD remained on')
   console.log('Stopped and detached')
 }
-function finish(code) {
+async function finish(code) {
   try {
     if (card && !card.isDestroyed()) card.destroy()
     if (client && !client.isDestroyed()) client.destroy()
-    control?.stop()
+    await control?.stop()
+  } catch(e) {
+    console.error(e.message)
+    code=1
   } finally { app.exit(code) }
 }
 app.whenReady().then(run).then(()=>finish(0)).catch(async e=>{

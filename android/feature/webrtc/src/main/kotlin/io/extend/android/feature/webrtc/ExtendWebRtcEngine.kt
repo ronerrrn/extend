@@ -59,7 +59,11 @@ class ExtendWebRtcEngine(
 
     private val disposed = AtomicBoolean(false)
     private val firstFrameSignaled = AtomicBoolean(false)
-    private val renderedFrameCounter = AtomicLong(0L)
+    private val peerGeneration = AtomicLong()
+    @Volatile private var progress: RenderProgress? = null
+    @Volatile private var observingSwaps = false
+    @Volatile private var hasInput = false
+    @Volatile private var fallbackPending = false
     private val rendererBindingGen = AtomicLong(0L)
     private val sinkLock = Any()
 
@@ -87,17 +91,27 @@ class ExtendWebRtcEngine(
     @Volatile
     private var lastHeight: Int = 0
 
-    // Thin zero-allocation sink: counts rendered frames and forwards directly to SurfaceViewRenderer.
     private val frameForwardingSink = VideoSink { frame: VideoFrame ->
-        val signaled = synchronized(sinkLock) {
+        synchronized(sinkLock) {
             val renderer = boundRenderer ?: return@VideoSink
+            hasInput = true
+            if (!observingSwaps && !firstFrameSignaled.get() && !fallbackPending) {
+                val current = progress ?: return@VideoSink
+                fallbackPending = true
+                // Scale zero requests a single draw notification without a bitmap.
+                renderer.addFrameListener({
+                    if (progress === current && boundRenderer === renderer) signalFirstFrame(current)
+                }, 0f)
+            }
             renderer.onFrame(frame)
-            renderedFrameCounter.incrementAndGet()
-            firstFrameSignaled.compareAndSet(false, true)
         }
-        if (signaled) {
-            diagnosticLog.record("WEBRTC", "First video frame delivered to SurfaceViewRenderer")
-            mainHandler.post { onFirstVideoFrame() }
+    }
+
+    private fun signalFirstFrame(current: RenderProgress) {
+        if (firstFrameSignaled.compareAndSet(false, true)) {
+            mainHandler.post {
+                if (!disposed.get() && progress === current) onFirstVideoFrame()
+            }
         }
     }
 
@@ -130,6 +144,10 @@ class ExtendWebRtcEngine(
         audioDeviceModule = adm
 
         factory = PeerConnectionFactory.builder()
+            .setOptions(PeerConnectionFactory.Options().apply {
+                networkIgnoreMask = PeerConnectionFactory.Options.ADAPTER_TYPE_CELLULAR or
+                    PeerConnectionFactory.Options.ADAPTER_TYPE_VPN or PeerConnectionFactory.Options.ADAPTER_TYPE_LOOPBACK
+            })
             .setFieldTrials(LOW_LATENCY_FIELD_TRIALS)
             .setAudioDeviceModule(adm)
             .setVideoDecoderFactory(decoderFactory)
@@ -150,7 +168,7 @@ class ExtendWebRtcEngine(
                 ensureInitializedOnWorker()
                 closePeerConnectionOnWorker()
                 firstFrameSignaled.set(false)
-                renderedFrameCounter.set(0L)
+                progress = RenderProgress()
 
                 val rtcConfig = PeerConnection.RTCConfiguration(emptyList()).apply {
                     sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -163,7 +181,7 @@ class ExtendWebRtcEngine(
                     enableDscp = true
                 }
 
-                val pc = factory!!.createPeerConnection(rtcConfig, createObserver())
+                val pc = factory!!.createPeerConnection(rtcConfig, createObserver(peerGeneration.get()))
                     ?: throw IllegalStateException("Не удалось создать WebRTC PeerConnection")
                 peerConnection = pc
                 diagnosticLog.record("WEBRTC", "PeerConnection created; setting remote offer")
@@ -188,12 +206,11 @@ class ExtendWebRtcEngine(
                                             SimpleSdpObserver(
                                                 onSetSuccess = {
                                                     diagnosticLog.record("WEBRTC", "Local answer set")
-                                                    val finalSdp = pc.localDescription?.description
-                                                        ?: answerDesc.description
-                                                    deferred.complete(Result.success(finalSdp))
+                                                    // Use the candidate-free answer, never query a disposed PC.
+                                                    deferred.complete(Result.success(answerDesc.description))
                                                 },
                                                 onError = { err ->
-                                                    diagnosticLog.record("WEBRTC", "setLocalDescription failed: $err")
+                                                    diagnosticLog.record("WEBRTC", "setLocalDescription failed")
                                                     deferred.complete(
                                                         Result.failure(IllegalStateException("setLocalDescription: $err")),
                                                     )
@@ -203,7 +220,7 @@ class ExtendWebRtcEngine(
                                         )
                                     },
                                     onError = { err ->
-                                        diagnosticLog.record("WEBRTC", "createAnswer failed: $err")
+                                        diagnosticLog.record("WEBRTC", "createAnswer failed")
                                         deferred.complete(
                                             Result.failure(IllegalStateException("createAnswer: $err")),
                                         )
@@ -213,7 +230,7 @@ class ExtendWebRtcEngine(
                             )
                         },
                         onError = { err ->
-                            diagnosticLog.record("WEBRTC", "setRemoteDescription failed: $err")
+                            diagnosticLog.record("WEBRTC", "setRemoteDescription failed")
                             deferred.complete(
                                 Result.failure(IllegalStateException("setRemoteDescription: $err")),
                             )
@@ -265,12 +282,7 @@ class ExtendWebRtcEngine(
                     renderer.init(
                         eglContext,
                         object : RendererCommon.RendererEvents {
-                            override fun onFirstFrameRendered() {
-                                if (firstFrameSignaled.compareAndSet(false, true)) {
-                                    diagnosticLog.record("WEBRTC", "RendererEvents.onFirstFrameRendered")
-                                    onFirstVideoFrame()
-                                }
-                            }
+                            override fun onFirstFrameRendered() = Unit
 
                             override fun onFrameResolutionChanged(
                                 videoWidth: Int,
@@ -285,11 +297,26 @@ class ExtendWebRtcEngine(
                                     lastWidth = effectiveW
                                     lastHeight = effectiveH
                                     diagnosticLog.record("WEBRTC", "Video resolution ${effectiveW}x${effectiveH}")
-                                    mainHandler.post { onResolutionChanged(effectiveW, effectiveH) }
+                                    val current = progress
+                                    mainHandler.post {
+                                        if (current != null && current === progress) onResolutionChanged(effectiveW, effectiveH)
+                                    }
                                 }
                             }
                         },
                     )
+                    observingSwaps = runCatching {
+                        renderDelegate(renderer).addRenderListener { timeNs ->
+                            val current = progress
+                            if (current != null && hasInput && boundRenderer === renderer) {
+                                current.submitted(timeNs)
+                                signalFirstFrame(current)
+                            }
+                        }
+                    }.isSuccess
+                    if (!observingSwaps) {
+                        diagnosticLog.record("WEBRTC", "EGL counters unavailable")
+                    }
                     renderer.setMirror(false)
                     renderer.setEnableHardwareScaler(true)
                     renderer.disableFpsReduction()
@@ -308,6 +335,7 @@ class ExtendWebRtcEngine(
                             return@execute
                         }
                         synchronized(sinkLock) {
+                            fallbackPending = false
                             boundRenderer = renderer
                         }
                         remoteVideoTrack?.let { track ->
@@ -328,6 +356,7 @@ class ExtendWebRtcEngine(
     }
 
     fun unbindRenderer(renderer: SurfaceViewRenderer) {
+        if (disposed.get()) return
         rendererBindingGen.incrementAndGet()
         worker.execute {
             val shouldRelease = synchronized(sinkLock) {
@@ -362,7 +391,8 @@ class ExtendWebRtcEngine(
             }
             try {
                 pc.getStats { report: RTCStatsReport ->
-                    callback(extractStatsSample(report, renderedFrameCounter.get()))
+                    if (peerConnection === pc) callback(extractStatsSample(report, progress.takeIf { observingSwaps }))
+                    else callback(null)
                 }
             } catch (_: Throwable) {
                 callback(null)
@@ -397,11 +427,15 @@ class ExtendWebRtcEngine(
             audioDeviceModule = null
             runCatching { eglBase?.release() }
             eglBase = null
+            worker.shutdown()
         }
-        worker.shutdown()
     }
 
     private fun closePeerConnectionOnWorker() {
+        peerGeneration.incrementAndGet()
+        progress = null
+        hasInput = false
+        fallbackPending = false
         val track = remoteVideoTrack
         remoteVideoTrack = null
         if (track != null) {
@@ -431,7 +465,7 @@ class ExtendWebRtcEngine(
         renderer.requestLayout()
     }
 
-    private fun createObserver(): PeerConnection.Observer = object : PeerConnection.Observer {
+    private fun createObserver(generation: Long): PeerConnection.Observer = object : PeerConnection.Observer {
         override fun onSignalingChange(newState: PeerConnection.SignalingState?) = Unit
         override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState?) {
             if (newState != null) {
@@ -452,23 +486,27 @@ class ExtendWebRtcEngine(
             if (newState != null) {
                 diagnosticLog.record("PC", "connectionState=$newState")
             }
-            when (newState) {
-                PeerConnection.PeerConnectionState.CONNECTED -> onPeerLinkState(PeerLinkState.CONNECTED)
-                PeerConnection.PeerConnectionState.DISCONNECTED -> onPeerLinkState(PeerLinkState.DISCONNECTED)
-                PeerConnection.PeerConnectionState.FAILED -> onPeerLinkState(PeerLinkState.FAILED)
-                else -> Unit
+            mainHandler.post {
+                if (generation != peerGeneration.get() || disposed.get()) return@post
+                when (newState) {
+                    PeerConnection.PeerConnectionState.CONNECTED -> onPeerLinkState(PeerLinkState.CONNECTED)
+                    PeerConnection.PeerConnectionState.DISCONNECTED -> onPeerLinkState(PeerLinkState.DISCONNECTED)
+                    PeerConnection.PeerConnectionState.FAILED -> onPeerLinkState(PeerLinkState.FAILED)
+                    else -> Unit
+                }
             }
         }
 
         override fun onTrack(transceiver: RtpTransceiver?) {
+            if (disposed.get() || generation != peerGeneration.get()) return
             val receiver = transceiver?.receiver ?: return
             val track = receiver.track() as? VideoTrack ?: return
             diagnosticLog.record("WEBRTC", "Remote video track attached")
             worker.execute {
-                if (disposed.get()) return@execute
+                if (disposed.get() || generation != peerGeneration.get()) return@execute
                 remoteVideoTrack?.let { old -> runCatching { old.removeSink(frameForwardingSink) } }
+                if (runCatching { track.setEnabled(true) }.isFailure) return@execute
                 remoteVideoTrack = track
-                track.setEnabled(true)
                 val hasRenderer = synchronized(sinkLock) { boundRenderer != null }
                 if (hasRenderer) {
                     runCatching { track.addSink(frameForwardingSink) }
@@ -477,7 +515,7 @@ class ExtendWebRtcEngine(
         }
     }
 
-    private fun extractStatsSample(report: RTCStatsReport, renderedFrames: Long): RawWebRtcStatsSample? {
+    private fun extractStatsSample(report: RTCStatsReport, rendered: RenderProgress?): RawWebRtcStatsSample? {
         val statsMap = report.statsMap
         val inbound = statsMap.values.firstOrNull { stat ->
             stat.type == "inbound-rtp" &&
@@ -497,14 +535,12 @@ class ExtendWebRtcEngine(
         }
 
         val timestampMs = inbound.timestampUs / 1000.0
-        val webRtcRendered = asLong(m["framesRendered"])
-        val effectiveRendered = if (renderedFrames > 0L) renderedFrames else webRtcRendered
-
         return RawWebRtcStatsSample(
             inboundId = inbound.id,
             timestampMs = timestampMs,
             framesDecoded = asLong(m["framesDecoded"]),
-            framesRendered = effectiveRendered,
+            framesRendered = rendered?.shown,
+            renderGaps = rendered?.gapsOver50Ms,
             frameWidth = asInt(m["frameWidth"]) ?: lastWidth.takeIf { it > 0 },
             frameHeight = asInt(m["frameHeight"]) ?: lastHeight.takeIf { it > 0 },
             bytesReceived = asLong(m["bytesReceived"]),

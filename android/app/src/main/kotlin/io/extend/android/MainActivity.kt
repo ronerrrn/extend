@@ -208,6 +208,26 @@ private fun ExtendAppRoot(
         hasCameraPermission = granted
     }
 
+    // Ask before scanning/typing a secret, so a denied permission cannot
+    // consume a code or leave one saved in Activity state.
+    var pendingLanAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val lanPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val action = pendingLanAction
+        pendingLanAction = null
+        if (granted) action?.invoke()
+        else android.widget.Toast.makeText(
+            activity, "Разрешите доступ к локальной сети для подключения к ПК", android.widget.Toast.LENGTH_LONG,
+        ).show()
+    }
+    fun withLan(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= 37 &&
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingLanAction = action
+            lanPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        } else action()
+    }
+
     BackHandler(enabled = route != AppRoute.Home) {
         when (route) {
             AppRoute.QrScanner, AppRoute.Settings -> viewModel.navigateHome()
@@ -232,18 +252,18 @@ private fun ExtendAppRoot(
                 history = history,
                 resumableEndpointIds = resumableIds,
                 onScanQrClick = {
-                    val granted = ContextCompat.checkSelfPermission(
-                        activity,
-                        Manifest.permission.CAMERA,
-                    ) == PackageManager.PERMISSION_GRANTED
-                    hasCameraPermission = granted
-                    viewModel.openQrScanner()
-                    if (!granted) {
-                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    withLan {
+                        val granted = ContextCompat.checkSelfPermission(
+                            activity,
+                            Manifest.permission.CAMERA,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        hasCameraPermission = granted
+                        viewModel.openQrScanner()
+                        if (!granted) cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     }
                 },
-                onManualConnectClick = { viewModel.openManualConnect() },
-                onHistoryEntryClick = viewModel::onHistoryEntryClicked,
+                onManualConnectClick = { withLan { viewModel.openManualConnect() } },
+                onHistoryEntryClick = { entry, resume -> withLan { viewModel.onHistoryEntryClicked(entry, resume) } },
                 onDeleteHistoryEntry = viewModel::deleteHistoryEntry,
                 onClearHistory = viewModel::clearHistory,
                 onSettingsClick = viewModel::openSettings,

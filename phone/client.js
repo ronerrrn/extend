@@ -13,7 +13,8 @@ const normalize = s => s.replace(/[\s-]/g,'').toUpperCase()
 const hash = normalize(location.hash.slice(1))
 if (location.hash) history.replaceState(null,'','/')
 let code = /^[A-Z2-9]{20}$/.test(hash) ? hash : ''
-let resume = code ? '' : sessionStorage.getItem('extend') || ''
+let resume = ''
+try { if (!code) resume = sessionStorage.getItem('extend') || '' } catch {}
 let ws, timer, watchdog, failures = 0
 
 function show(text, ask=false) {
@@ -37,27 +38,30 @@ function connect() {
   if (!code && !resume) return show('Введите код из окна Extend на компьютере',true)
   show('Подключение к компьютеру…')
   const s = ws = new WebSocket('ws://'+location.host+'/signal')
-  let id, key, inspect
+  let id, key, inspect, offered=false
   watchdog = setTimeout(reconnect,15000)
   s.onmessage = async event => {
     if (s !== ws) return
     try {
       const msg = JSON.parse(event.data)
       if (msg.type === 'challenge') {
+        if (id || !/^[a-f0-9]{48}$/.test(msg.id) || typeof msg.paired!=='boolean') throw Error()
         id = msg.id
         const secret = msg.paired ? resume : code
         if (!secret) return s.close(4003)
         key = msg.paired ? secret : sha256.hmac(secret,'resume:'+id)
+        resume = key // keep in memory if the accepted reply is lost
         s.send(JSON.stringify({type:'join',proof:sha256.hmac(secret,'join:'+id)}))
       } else if (msg.type === 'accepted') {
-        resume = key
+        if (!key || inspect) throw Error()
         inspect = diagnostics(receiver,s,id,key)
-        sessionStorage.setItem('extend',key)
         code = ''
       } else if (msg.type === 'diagnostics') {
         inspect?.(msg)
       } else if (msg.type === 'offer') {
-        if (!key || sha256.hmac(key,'offer:'+id+':'+msg.sdp) !== msg.signature) throw Error()
+        if (!inspect || offered || typeof msg.sdp!=='string' || msg.sdp.length>=64000 || sha256.hmac(key,'offer:'+id+':'+msg.sdp) !== msg.signature) throw Error()
+        offered=true
+        try { sessionStorage.setItem('extend',key) } catch {}
         const sdp = await receiver.answer(msg.sdp)
         if (ws === s) s.send(JSON.stringify({ type:'answer',sdp,signature:sha256.hmac(key,'answer:'+id+':'+sdp) }))
       }
@@ -68,7 +72,8 @@ function connect() {
     if (e.code === 4003) {
       ws = null
       clearTimeout(watchdog)
-      sessionStorage.removeItem('extend')
+      receiver.close()
+      try { sessionStorage.removeItem('extend') } catch {}
       code = resume = ''
       show('Код истёк или экран занят. Создайте новый код на ПК.',true)
     } else reconnect()

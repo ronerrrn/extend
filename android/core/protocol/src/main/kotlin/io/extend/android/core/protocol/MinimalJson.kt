@@ -123,6 +123,7 @@ object MinimalJson {
                 }
                 pos++
                 val value = parseValue(depth)
+                require(key !in map) { "Duplicate JSON field" }
                 map[key] = value
                 skipWhitespace()
                 if (pos >= src.length) throw IllegalArgumentException("Unterminated object")

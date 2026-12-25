@@ -8,6 +8,20 @@ import org.junit.Test
 
 class WebRtcStatsCalculatorTest {
     @Test
+    fun missingOutputIsNeverReplacedByDecodeFps() {
+        val calc = WebRtcStatsCalculator()
+        calc.update(RawWebRtcStatsSample("a", 0.0, framesDecoded = 0))
+        val unknown = calc.update(RawWebRtcStatsSample("a", 1000.0, framesDecoded = 50))
+        assertEquals(50.0, unknown.decodeFps!!, 0.01)
+        assertNull(unknown.effectiveFps)
+        calc.update(RawWebRtcStatsSample("a", 2000.0, 100, 40))
+        val stalled = calc.update(RawWebRtcStatsSample("a", 3000.0, 150, 40, renderGaps = 3))
+        assertEquals(0.0, stalled.renderFps!!, 0.01)
+        val data = MinimalJson.parseObject(WebRtcStatsCalculator.toDesktopFeedbackJson(stalled))
+        assertEquals(3L, data["renderGaps"])
+    }
+
+    @Test
     fun computesIntervalRatiosAndResetsSafelyOnStreamChange() {
         val calc = WebRtcStatsCalculator()
 
