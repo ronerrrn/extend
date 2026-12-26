@@ -32,7 +32,11 @@ const Metrics = (() => {
       sourceWidth:src?.width,sourceHeight:src?.height,
       encodeMs:ratio(out,prior,'totalEncodeTime','framesEncoded'),
       queueMs:ratio(out,prior,'totalPacketSendDelay','packetsSent'),
+      qp:ratio(out,prior,'qpSum','framesEncoded',1),
       quality:out.qualityLimitationReason,
+      qualCpu:out.qualityLimitationDurations?.cpu,
+      qualBw:out.qualityLimitationDurations?.bandwidth,
+      keyframes:out.keyFramesEncoded,
       nack:out.nackCount, retransmit:out.retransmittedPacketsSent
     }
     return {out,src,data}
@@ -49,7 +53,10 @@ const Metrics = (() => {
     const lost=difference(inp,previous,'packetsLost')
     const data={
       decode:ratio(inp,previous,'framesDecoded'), shown:ratio(sample,previous,'shown'),
-      width:inp.frameWidth,height:inp.frameHeight,decoder:inp.decoderImplementation?.slice(0,128),
+      width:inp.frameWidth,height:inp.frameHeight,
+      codec:report.get(inp.codecId)?.mimeType?.split('/')[1],
+      decoder:inp.decoderImplementation?.slice(0,128),
+      hw:inp.powerEfficientDecoder==null ? null : inp.powerEfficientDecoder ? 1 : 0,
       decodeMs:ratio(inp,previous,'totalDecodeTime','framesDecoded'),
       jitterMs:inp.jitter == null ? null : inp.jitter*1000,
       bufferMs:ratio(inp,previous,'jitterBufferDelay','jitterBufferEmittedCount'),

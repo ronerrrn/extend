@@ -115,6 +115,9 @@ class WebRtcStatsCalculator {
             packetsLost = current.packetsLost?.takeIf { it >= 0L },
             packetLossPercent = finiteOrNull(packetLossPercent),
             renderGaps = current.renderGaps,
+            downstreamGaps = current.downstreamGaps,
+            maxGapMs = finiteOrNull(current.maxGapMs),
+            eglMs = finiteOrNull(current.eglMs),
             framesDropped = current.framesDropped?.takeIf { it >= 0L },
             freezeCount = current.freezeCount?.takeIf { it >= 0L },
             totalFreezeDurationMs = finiteOrNull(current.totalFreezesDurationSec?.let { it * 1000.0 }),
@@ -188,9 +191,18 @@ class WebRtcStatsCalculator {
             snapshot.packetsLost?.let { fields.add("lost" to it) }
             snapshot.packetLossPercent?.let { fields.add("loss" to round2(it)) }
             snapshot.renderGaps?.let { fields.add("renderGaps" to it) }
+            snapshot.downstreamGaps?.let { fields.add("downstreamGaps" to it) }
+            snapshot.maxGapMs?.let { fields.add("maxGapMs" to round2(it)) }
+            snapshot.eglMs?.let { fields.add("eglMs" to round2(it)) }
             snapshot.framesDropped?.let { fields.add("dropped" to it) }
             snapshot.freezeCount?.let { fields.add("freezes" to it) }
             snapshot.totalFreezeDurationMs?.let { fields.add("freezeMs" to round2(it)) }
+            snapshot.codec?.let { fields.add("codec" to it) }
+            when (snapshot.decoderType) {
+                DecoderType.HARDWARE -> fields.add("hw" to 1)
+                DecoderType.SOFTWARE -> fields.add("hw" to 0)
+                DecoderType.UNKNOWN -> Unit
+            }
             snapshot.decoderImplementation?.let { fields.add("decoder" to it.take(128)) }
             return MinimalJson.writeObject(fields)
         }

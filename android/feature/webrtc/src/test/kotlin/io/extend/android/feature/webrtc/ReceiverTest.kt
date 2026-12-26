@@ -3,6 +3,7 @@ package io.extend.android.feature.webrtc
 import org.junit.Assert.*
 import org.junit.Test
 import org.webrtc.EglRenderer
+import org.webrtc.LowLatencyHardwareDecoderFactory
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoCodecInfo
 import org.webrtc.VideoDecoder
@@ -69,5 +70,64 @@ class ReceiverTest {
         listOf(1L, 50_000_001L, 101_000_001L).forEach(progress::submitted)
         assertEquals(3L, progress.shown)
         assertEquals(1L, progress.gapsOver50Ms)
+        assertEquals(0L, progress.downstreamGapsOver50Ms)
+    }
+
+    @Test fun renderProgressDistinguishesStaticPausesFromDownstreamStalls() {
+        val progress = RenderProgress()
+        // Active 60 FPS stream: RTP delta is 16.6 ms, wall gap is 62 ms -> downstream stall.
+        progress.onFrameInput(rtpTimestampNs = 1_000_000_000L, arrivalNs = 10_000_000L)
+        progress.submitted(12_000_000L)
+        progress.onFrameInput(rtpTimestampNs = 1_016_666_667L, arrivalNs = 70_000_000L)
+        progress.submitted(74_000_000L)
+        assertEquals(1L, progress.gapsOver50Ms)
+        assertEquals(1L, progress.downstreamGapsOver50Ms)
+        assertEquals(62.0, progress.maxGapMs!!, 0.1)
+
+        // Static desktop pause: RTP delta is 900 ms, wall gap is 900 ms -> NOT a downstream stall.
+        progress.onFrameInput(rtpTimestampNs = 1_916_666_667L, arrivalNs = 970_000_000L)
+        progress.submitted(974_000_000L)
+        assertEquals(2L, progress.gapsOver50Ms)
+        assertEquals(1L, progress.downstreamGapsOver50Ms)
+
+        // Static pause followed immediately by a second active frame before EGL swap must
+        // still classify as static (max RTP delta since last swap is 600 ms > 45 ms).
+        progress.onFrameInput(rtpTimestampNs = 2_516_666_667L, arrivalNs = 1_570_000_000L)
+        progress.onFrameInput(rtpTimestampNs = 2_533_333_334L, arrivalNs = 1_572_000_000L)
+        progress.submitted(1_575_000_000L)
+        assertEquals(3L, progress.gapsOver50Ms)
+        assertEquals(1L, progress.downstreamGapsOver50Ms)
+    }
+
+    @Test fun lowLatencyDecoderAdvertisesHardwareH264ProfilesAndVendorKeys() {
+        val profiles = LowLatencyHardwareDecoderFactory.buildH264ProfileLevelIds(
+            setOf(1, 2, 8, 0x10000, 0x80000),
+        )
+        assertEquals(listOf("42001f", "4d001f", "640c1f", "640032", "42e01f"), profiles)
+
+        val qtiKeys = LowLatencyHardwareDecoderFactory.buildLowLatencyFormatKeys(
+            codecName = "c2.qti.avc.decoder.low_latency",
+            supportsLowLatency = true,
+            maxSupportedFps = 960,
+            sdkInt = 33,
+        )
+        assertEquals(0, qtiKeys["priority"])
+        assertEquals(1, qtiKeys["low-latency"])
+        assertEquals(60, qtiKeys["frame-rate"])
+        assertEquals(480, qtiKeys["operating-rate"])
+        assertEquals(1, qtiKeys["vendor.qti-ext-dec-low-latency.enable"])
+        assertEquals(1, qtiKeys["vendor.qti-ext-dec-picture-order.enable"])
+
+        val oldKeys = LowLatencyHardwareDecoderFactory.buildLowLatencyFormatKeys(
+            codecName = "c2.exynos.h264.decoder",
+            supportsLowLatency = false,
+            maxSupportedFps = null,
+            sdkInt = 29,
+        )
+        assertEquals(0, oldKeys["priority"])
+        assertEquals(60, oldKeys["frame-rate"])
+        assertNull(oldKeys["low-latency"])
+        assertNull(oldKeys["operating-rate"])
+        assertEquals(1, oldKeys["vendor.rtc-ext-dec-low-latency.enable"])
     }
 }

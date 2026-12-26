@@ -32,3 +32,24 @@ test('report excludes warmup and uses counter deltas, preserving missing and res
   assert.equal(data.playerDrops,null)
   assert.equal(data.bufferMsP95,3)
 })
+
+test('recording accepts strictly allowlisted codec, encoder, decoder and quality metadata',()=>{
+  const {numericSample}=require('../app/recording')
+  assert.deepEqual(numericSample('tx',{
+    fps:59.5,codec:'H264',quality:'none',hardware:true,
+    encoder:'MediaFoundationVideoEncodeAccelerator (NVIDIA H.264 Encoder MFT)',
+    keyframes:3,qp:16
+  }),{
+    fps:59.5,keyframes:3,qp:16,codec:'H264',quality:'none',hw:1,
+    encoder:'MediaFoundationVideoEncodeAccelerator (NVIDIA H.264 Encoder MFT)'
+  })
+  assert.deepEqual(numericSample('rx',{
+    shown:59.5,codec:'H264',hw:1,decoder:'c2.qti.avc.decoder.low_latency',
+    downstreamGaps:2,maxGapMs:61.2,eglMs:2.4
+  }),{
+    shown:59.5,downstreamGaps:2,maxGapMs:61.2,eglMs:2.4,codec:'H264',hw:1,
+    decoder:'c2.qti.avc.decoder.low_latency'
+  })
+  assert.deepEqual(numericSample('system',{cpu:15.2,gpu:25,busy:9,hwMs:1.2,active:true}),
+    {cpu:15.2,gpu:25,busy:9,hwMs:1.2,active:1})
+})

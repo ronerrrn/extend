@@ -31,7 +31,8 @@ function createPanel(api) {
       ['Декодирование',(_t,r)=>n(r.decode,' FPS')],['Видеоплеер',(_t,r)=>n(r.shown,' FPS')],
       ['Разрешение',(_t,r)=>size(r.width,r.height)],['На декодирование',(_t,r)=>ms(r.decodeMs)],
       ['Разброс интервалов σ',(_t,r)=>ms(r.variationMs)],['Пропуски WebRTC',(_t,r)=>count(r.dropped)],
-      ['Паузы EGL > 50 мс',(_t,r)=>count(r.renderGaps)],['Пропуски плеера',(_t,r)=>count(r.playerDrops)],['Фризы',(_t,r)=>count(r.freezes)],
+      ['Паузы EGL > 50 мс',(_t,r)=>r.downstreamGaps!=null ? count(r.renderGaps)+' (акт. '+count(r.downstreamGaps)+')' : count(r.renderGaps)],
+      ['Макс. пауза EGL',(_t,r)=>ms(r.maxGapMs)],['Пропуски плеера',(_t,r)=>count(r.playerDrops)],['Фризы',(_t,r)=>count(r.freezes)],
       ['Сумма пауз',(_t,r)=>ms(r.freezeMs)],['Декодер',(_t,r)=>r.decoder||'—',true]
     ]]
   ]

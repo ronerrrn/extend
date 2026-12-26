@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiManager
+import android.os.Build
 import io.extend.android.core.diagnostics.ReceiverDiagnosticsSnapshot
 import io.extend.android.core.diagnostics.WebRtcStatsCalculator
 import io.extend.android.core.protocol.ExtendEndpoint
@@ -73,6 +75,7 @@ class ExtendSessionController(
 
     private val connectivityManager =
         appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private val wifiLock: WifiManager.WifiLock? = createLowLatencyWifiLock(appContext)
     private var networkCallbackRegistered = false
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -200,6 +203,7 @@ class ExtendSessionController(
     fun onAppBackgrounded() {
         inBackground = true
         stopStatsLoops()
+        releaseWifiLock()
         if (activeEndpoint == null) return
         backgroundSuspendJob?.cancel()
         backgroundSuspendJob = scope.launch {
@@ -224,6 +228,7 @@ class ExtendSessionController(
             reconnectFailures = 0
             startAttempt(ep)
         } else {
+            if (activeSession != null) acquireWifiLock()
             updateStatsLoops()
         }
     }
@@ -240,6 +245,7 @@ class ExtendSessionController(
         watchdogJob?.cancel()
         iceDisconnectJob?.cancel()
         stopStatsLoops()
+        acquireWifiLock()
         desktopDiagnosticsSubscribed = false
         localStatsCalculator.reset()
         desktopStatsCalculator.reset()
@@ -557,6 +563,7 @@ class ExtendSessionController(
         iceDisconnectJob?.cancel()
         iceDisconnectJob = null
         stopStatsLoops()
+        releaseWifiLock()
         desktopDiagnosticsSubscribed = false
         val old = activeSession
         activeSession = null
@@ -577,6 +584,26 @@ class ExtendSessionController(
         }
     }
 
+    private fun acquireWifiLock() {
+        val lock = wifiLock ?: return
+        runCatching {
+            if (!lock.isHeld) {
+                lock.acquire()
+                diagnosticLog.record("WIFI", "Low-latency Wi-Fi lock acquired")
+            }
+        }
+    }
+
+    private fun releaseWifiLock() {
+        val lock = wifiLock ?: return
+        runCatching {
+            if (lock.isHeld) {
+                lock.release()
+                diagnosticLog.record("WIFI", "Low-latency Wi-Fi lock released")
+            }
+        }
+    }
+
     private fun unregisterNetworkCallback() {
         if (!networkCallbackRegistered) return
         networkCallbackRegistered = false
@@ -592,5 +619,19 @@ class ExtendSessionController(
         private const val MAX_INITIAL_ATTEMPTS = 2
         private const val LOCAL_STATS_INTERVAL_MS = 1_000L
         private const val DESKTOP_STATS_INTERVAL_MS = 2_000L
+
+        @Suppress("DEPRECATION")
+        private fun createLowLatencyWifiLock(context: Context): WifiManager.WifiLock? = runCatching {
+            val manager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                ?: return@runCatching null
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            manager.createWifiLock(mode, "Extend:LowLatency").apply {
+                setReferenceCounted(false)
+            }
+        }.getOrNull()
     }
 }

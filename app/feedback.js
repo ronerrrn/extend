@@ -1,6 +1,7 @@
 const { createHmac, timingSafeEqual } = require('node:crypto')
 const fields = ['decode','shown','width','height','decodeMs','jitterMs','bufferMs','variationMs',
-  'lost','loss','dropped','renderGaps','playerDrops','freezes','freezeMs']
+  'lost','loss','dropped','renderGaps','downstreamGaps','maxGapMs','eglMs','playerDrops','freezes','freezeMs','hw']
+const codecs = new Set(['H264','VP8','VP9','AV1','H265'])
 
 // Only the already authenticated socket can report. Never forward arbitrary JSON to the renderer.
 class Feedback {
@@ -36,6 +37,7 @@ class Feedback {
     const safe={}
     for (const k of fields) if (Number.isFinite(data[k]) && Math.abs(data[k])<1e12) safe[k]=data[k]
     if (typeof data.decoder==='string') safe.decoder=data.decoder.slice(0,128)
+    if (typeof data.codec==='string' && codecs.has(data.codec)) safe.codec=data.codec
     return safe
   }
 }

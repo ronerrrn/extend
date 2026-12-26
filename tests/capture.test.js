@@ -14,6 +14,33 @@ function setup() {
   return {sender,events,requests}
 }
 
+test('H.264 codec preferences prioritize hardware MFT profiles and packetization-mode=1 ahead of OpenH264 42e0',()=>{
+  const preferCodecs=vm.runInNewContext(code+'\npreferCodecs',{})
+  const raw=[
+    {mimeType:'video/VP8'},
+    {mimeType:'video/rtx'},
+    {mimeType:'video/H264',sdpFmtpLine:'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f'},
+    {mimeType:'video/H264',sdpFmtpLine:'level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42001f'},
+    {mimeType:'video/H264',sdpFmtpLine:'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f'},
+    {mimeType:'video/H264',sdpFmtpLine:'level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42e01f'},
+    {mimeType:'video/H264',sdpFmtpLine:'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d001f'},
+    {mimeType:'video/H264',sdpFmtpLine:'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640032'},
+  ]
+  const hw=preferCodecs(raw,false)
+  assert.deepEqual(Array.from(hw.filter(c=>c.mimeType==='video/H264'),c=>c.sdpFmtpLine),[
+    'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f',
+    'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d001f',
+    'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640032',
+    'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f',
+    'level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42001f',
+    'level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42e01f',
+  ])
+  assert.equal(hw.at(-2).mimeType,'video/VP8')
+  assert.equal(hw.at(-1).mimeType,'video/rtx')
+  const sw=preferCodecs(raw,true)
+  assert.equal(sw[0].mimeType,'video/VP8')
+})
+
 test('capture is lazy and a late track cannot outlive its receiver',async()=>{
   const {sender,events,requests}=setup()
   let stopped=0

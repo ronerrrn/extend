@@ -1,8 +1,11 @@
 package io.extend.android.feature.webrtc
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.Surface
+import android.view.SurfaceHolder
 import io.extend.android.core.diagnostics.RawWebRtcStatsSample
 import io.extend.android.core.storage.LocalDiagnosticLog
 import io.extend.android.core.storage.ScalingMode
@@ -60,6 +63,7 @@ class ExtendWebRtcEngine(
     private val disposed = AtomicBoolean(false)
     private val firstFrameSignaled = AtomicBoolean(false)
     private val peerGeneration = AtomicLong()
+    @Volatile private var lastDecodedPtsNs = 0L
     @Volatile private var progress: RenderProgress? = null
     @Volatile private var observingSwaps = false
     @Volatile private var hasInput = false
@@ -86,6 +90,9 @@ class ExtendWebRtcEngine(
     private var boundRenderer: SurfaceViewRenderer? = null
 
     @Volatile
+    private var surfaceRateCallback: SurfaceHolder.Callback? = null
+
+    @Volatile
     private var lastWidth: Int = 0
 
     @Volatile
@@ -95,6 +102,8 @@ class ExtendWebRtcEngine(
         synchronized(sinkLock) {
             val renderer = boundRenderer ?: return@VideoSink
             hasInput = true
+            val rtpNs = frame.timestampNs.takeIf { it > 0L } ?: lastDecodedPtsNs
+            progress?.onFrameInput(rtpNs, System.nanoTime())
             if (!observingSwaps && !firstFrameSignaled.get() && !fallbackPending) {
                 val current = progress ?: return@VideoSink
                 fallbackPending = true
@@ -126,9 +135,16 @@ class ExtendWebRtcEngine(
         val decoderFactory = PrioritizedVideoDecoderFactory(
             eglContext = egl.eglBaseContext,
             preferHardwareH264Provider = preferHardwareH264Provider,
+            onDecoderConfigured = { summary ->
+                diagnosticLog.record("WEBRTC", "Decoder configured: $summary")
+            },
+            onOutputTimestampNs = { ptsNs -> lastDecodedPtsNs = ptsNs },
         )
         val codecsSummary = runCatching {
-            decoderFactory.supportedCodecs.map { it.name }.distinct().joinToString(",")
+            decoderFactory.supportedCodecs.map { codec ->
+                val profile = codec.params["profile-level-id"]
+                if (profile != null) "${codec.name}($profile)" else codec.name
+            }.distinct().joinToString(",")
         }.getOrDefault("unknown")
         diagnosticLog.record("WEBRTC", "Decoder codecs ready: $codecsSummary")
 
@@ -168,6 +184,7 @@ class ExtendWebRtcEngine(
                 ensureInitializedOnWorker()
                 closePeerConnectionOnWorker()
                 firstFrameSignaled.set(false)
+                lastDecodedPtsNs = 0L
                 progress = RenderProgress()
 
                 val rtcConfig = PeerConnection.RTCConfiguration(emptyList()).apply {
@@ -270,7 +287,10 @@ class ExtendWebRtcEngine(
 
             if (previous != null) {
                 remoteVideoTrack?.let { track -> runCatching { track.removeSink(frameForwardingSink) } }
+                val prevCb = surfaceRateCallback
+                surfaceRateCallback = null
                 mainHandler.post {
+                    if (prevCb != null) runCatching { previous.holder.removeCallback(prevCb) }
                     runCatching { previous.clearImage() }
                     runCatching { previous.release() }
                 }
@@ -320,6 +340,7 @@ class ExtendWebRtcEngine(
                     renderer.setMirror(false)
                     renderer.setEnableHardwareScaler(true)
                     renderer.disableFpsReduction()
+                    attachSurfaceFrameRateHint(renderer)
                     applyScalingModeDirect(renderer, scalingMode)
                 }.onFailure { err ->
                     diagnosticLog.record("WEBRTC", "SurfaceViewRenderer init failed", err)
@@ -371,7 +392,10 @@ class ExtendWebRtcEngine(
             remoteVideoTrack?.let { track ->
                 runCatching { track.removeSink(frameForwardingSink) }
             }
+            val prevCb = surfaceRateCallback
+            surfaceRateCallback = null
             mainHandler.post {
+                if (prevCb != null) runCatching { renderer.holder.removeCallback(prevCb) }
                 runCatching { renderer.clearImage() }
                 runCatching { renderer.release() }
             }
@@ -416,7 +440,10 @@ class ExtendWebRtcEngine(
                 old
             }
             if (renderer != null) {
+                val prevCb = surfaceRateCallback
+                surfaceRateCallback = null
                 mainHandler.post {
+                    if (prevCb != null) runCatching { renderer.holder.removeCallback(prevCb) }
                     runCatching { renderer.clearImage() }
                     runCatching { renderer.release() }
                 }
@@ -450,6 +477,40 @@ class ExtendWebRtcEngine(
         firstFrameSignaled.set(false)
         lastWidth = 0
         lastHeight = 0
+    }
+
+    private fun attachSurfaceFrameRateHint(renderer: SurfaceViewRenderer) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val callback = object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                applySurfaceFrameRate(holder.surface)
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                applySurfaceFrameRate(holder.surface)
+            }
+            override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+        }
+        surfaceRateCallback = callback
+        renderer.holder.addCallback(callback)
+        val currentSurface = renderer.holder.surface
+        if (currentSurface != null && currentSurface.isValid) {
+            applySurfaceFrameRate(currentSurface)
+        }
+    }
+
+    private fun applySurfaceFrameRate(surface: Surface?) {
+        if (surface == null || !surface.isValid || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                surface.setFrameRate(
+                    60f,
+                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
+                )
+            } else {
+                surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+            }
+        }
     }
 
     private fun applyScalingMode(renderer: SurfaceViewRenderer, scalingMode: ScalingMode) {
@@ -541,6 +602,9 @@ class ExtendWebRtcEngine(
             framesDecoded = asLong(m["framesDecoded"]),
             framesRendered = rendered?.shown,
             renderGaps = rendered?.gapsOver50Ms,
+            downstreamGaps = rendered?.downstreamGapsOver50Ms,
+            maxGapMs = rendered?.maxGapMs,
+            eglMs = rendered?.avgEglMs,
             frameWidth = asInt(m["frameWidth"]) ?: lastWidth.takeIf { it > 0 },
             frameHeight = asInt(m["frameHeight"]) ?: lastHeight.takeIf { it > 0 },
             bytesReceived = asLong(m["bytesReceived"]),
@@ -602,8 +666,12 @@ class ExtendWebRtcEngine(
 
     companion object {
         // Verified present in WebRTC M150 native binary (libjingle_peerconnection_so.so).
+        // ForcePlayoutDelay(0, 0) activates ZeroPlayoutDelay even when the sender does not
+        // emit the RTP playout-delay header extension; 8 ms min_pacing (WebRTC default) adds
+        // 0 ms at 60 FPS while preventing back-to-back texture drops in AndroidVideoDecoder.
         private const val LOW_LATENCY_FIELD_TRIALS =
-            "WebRTC-ZeroPlayoutDelay/min_pacing:0ms,max_decode_queue_size:3/"
+            "WebRTC-ForcePlayoutDelay/min_ms:0,max_ms:0/" +
+                "WebRTC-ZeroPlayoutDelay/min_pacing:8ms,max_decode_queue_size:3/"
 
         private val globalsInitialized = AtomicBoolean(false)
 
