@@ -96,8 +96,13 @@ android/
 .\gradlew.bat :app:assembleRelease "-Pextend.useDebugSigning=true"
 ```
 
-Для подписанной релизной сборки используйте переменные окружения:
-`EXTEND_KEYSTORE_PATH`, `EXTEND_KEYSTORE_PASSWORD`, `EXTEND_KEY_ALIAS`, `EXTEND_KEY_PASSWORD`.
+Для подписанной релизной сборки (обязательно для публичных релизов, чтобы APK обновлялся поверх `v0.3.0+` без удаления) используйте скрипт из корня репозитория:
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\android-release.ps1
+```
+
+Он читает `EXTEND_KEYSTORE_PATH`, `EXTEND_KEYSTORE_PASSWORD`, `EXTEND_KEY_ALIAS`, `EXTEND_KEY_PASSWORD` из окружения (или локально из `%USERPROFILE%\.extend-signing\signing.env.txt` без вывода секретов), собирает `:app:assembleRelease` и проверяет через `npm.cmd run android:dist`, что все APK подписаны постоянным сертификатом Extend (`4dd7cb17...`), а `versionCode` и `versionName` синхронизированы с `package.json`. Для локальной проверки release-сборки без релизного ключа передавайте `npm.cmd run android:dist -- --allow-debug-signing` (такой APK нельзя выкладывать в GitHub Releases).
 
 APK лежат в `app/build/outputs/apk/release/` и `app/build/outputs/apk/debug/` внутри `android`. Варианты — `app-universal-release.apk`, `app-arm64-v8a-release.apk`, `app-armeabi-v7a-release.apk`, `app-x86_64-release.apk`. Для Debug замените суффикс `-release` на `-debug`. Отдельные APK устанавливаются самостоятельно. Универсальный сохраняет все три ABI. Нативные библиотеки сжимаются в APK и распаковываются при установке, поэтому выигрыш в размере скачивания не равен экономии установленного места.
 
