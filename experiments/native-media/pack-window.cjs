@@ -1,11 +1,11 @@
 'use strict'
-// A local test folder. Rebuild only allowlisted binaries and sources. Never copy
+// Standalone window or fresh installer staging folder. Rebuild only allowlisted binaries and sources. Never copy
 // project caches, session files, SDK trees, environment files or Android assets.
 const fs=require('node:fs')
 const path=require('node:path')
 const {execFileSync}=require('node:child_process')
 const root=path.resolve(__dirname,'../..')
-const out=path.join(root,'build/Extend-Native')
+const out=process.argv[2] || path.join(root,'build/Extend-Native')
 const runtime=path.join(out,'runtime')
 const bin=path.join(root,'build/native/Release')
 function copy(src,dst) {
@@ -35,7 +35,12 @@ for(const [name,files] of Object.entries({
 }
 copy(path.join(root,'THIRD_PARTY.md'),path.join(out,'THIRD_PARTY.md'))
 copy(path.join(root,'.cache/media-sdk/libdatachannel-v0.25.0-windows-x64/LICENSE'),path.join(out,'LICENSE-libdatachannel'))
-for(const doc of ['README.md','REPORT.md','BENCHMARK.md'])copy(path.join(__dirname,doc),path.join(out,doc))
+const license=path.join(root,'.cache/media-sdk','node-'+process.version+'-LICENSE')
+copy(license,path.join(out,'LICENSE-node'))
+const nvHeader=fs.readFileSync(path.join(root,'.cache/media-sdk/nvEncodeAPI.h'),'utf8')
+fs.writeFileSync(path.join(out,'LICENSE-nvEncodeAPI'),nvHeader.slice(0,nvHeader.indexOf('*/')+2))
+copy(path.join(root,'README.md'),path.join(out,'README.md'))
+for(const doc of ['README.md','REPORT.md','BENCHMARK.md'])copy(path.join(__dirname,doc),path.join(out,'experiments/native-media',doc))
 execFileSync(path.join(runtime,'node.exe'),['-e',`
   for(const dep of ['qrcode-generator','ws','js-sha256/build/sha256.min.mjs']) {
     if(!require.resolve(dep).startsWith(process.cwd()+require('node:path').sep)) throw Error(dep)

@@ -10,10 +10,8 @@ const root = path.resolve(__dirname, '..')
 process.chdir(root)
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
-const distApp = path.join(root, 'dist', 'Extend', 'Extend.exe')
-if (!fs.existsSync(distApp)) {
-  throw Error('dist/Extend/Extend.exe not found. Run "npm run portable" first.')
-}
+const build = path.join(root, 'build')
+const media = path.join(root, 'experiments/native-media')
 
 const candidates = [
   process.env.ISCC_PATH,
@@ -30,7 +28,23 @@ if (!iscc) {
 }
 
 const issPath = path.join(__dirname, 'installer.iss')
-execFileSync(iscc, [`/DMyAppVersion=${pkg.version}`, issPath], { stdio: 'inherit' })
+// Always package a fresh tree. Never include old session data from a portable build.
+const stage = fs.mkdtempSync(path.join(build, 'install-'))
+try {
+  const run = script => execFileSync(process.execPath, [script, stage], {cwd:root,windowsHide:true,stdio:'inherit'})
+  run(path.join(__dirname, 'portable.js'))
+  fs.renameSync(path.join(stage, 'Extend.exe'), path.join(stage, 'Extend-Compatibility.exe'))
+  run(path.join(media, 'pack-window.cjs'))
+  if (!fs.readFileSync(path.join(stage, 'README.md'), 'utf8').includes('/download/v'+pkg.version+'/Extend-Setup.exe')) {
+    throw Error('Download links do not match this installer')
+  }
+  execFileSync(path.join(stage, 'Extend.exe'), ['--check'], {cwd:stage,windowsHide:true,timeout:30000})
+  execFileSync(iscc, ['/Qp', `/DMyAppVersion=${pkg.version}`, `/DStageDir=${stage}`, issPath], {stdio:'inherit'})
+} finally {
+  if (path.dirname(stage) === build && path.basename(stage).startsWith('install-')) {
+    fs.rmSync(stage, {recursive:true,force:true,maxRetries:3})
+  }
+}
 
 const outputExe = path.join(root, 'dist', 'Extend-Setup.exe')
 if (!fs.existsSync(outputExe)) {

@@ -14,6 +14,14 @@ const assets = [
 
 async function prepare() {
   fs.mkdirSync(dir, { recursive: true })
+  const license = path.join(dir,'node-'+process.version+'-LICENSE')
+  if (!fs.existsSync(license)) {
+    const response = await fetch('https://raw.githubusercontent.com/nodejs/node/'+process.version+'/LICENSE')
+    if (!response.ok) throw Error('Node.js LICENSE HTTP '+response.status)
+    const text = await response.text()
+    if (!text.includes('Permission is hereby granted') || !text.includes('Node.js')) throw Error('Invalid Node.js LICENSE')
+    fs.writeFileSync(license,text,{flag:'wx'})
+  }
   for (const [file, url, hash] of assets) {
     const target = path.join(dir, file)
     let bytes

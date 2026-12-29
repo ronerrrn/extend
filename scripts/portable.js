@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const root = path.resolve(__dirname,'..')
 process.chdir(root)
-const output = path.join(root,'dist','Extend')
+const output = process.argv[2] || path.join(root,'dist','Extend')
 const app = path.join(output,'resources','app')
 const runtime = path.dirname(require('electron'))
 const copy = (src,dest) => fs.cpSync(src,dest,{ recursive:true })
@@ -14,10 +14,11 @@ for (const name of fs.readdirSync(runtime)) {
 }
 for (const src of ['package.json','app','phone','build/display.exe','build/gpu.exe']) copy(src,path.join(app,src))
 for (const name of ['ws','qrcode-generator','js-sha256']) {
-  const dir = 'node_modules/'+name
+  const dir = require.resolve.paths(name).map(p=>path.join(p,name)).find(p=>fs.existsSync(path.join(p,'package.json')))
+  if (!dir || require(path.join(dir,'package.json')).version!==require('../package.json').dependencies[name]) throw Error(name+' version')
   for (const file of fs.readdirSync(dir)) {
     if (['.github','test','experiment','src','web-test-runner.config.mjs','playwright.config.mjs','rollup.config.mjs'].includes(file)) continue
-    copy(path.join(dir,file),path.join(app,dir,file))
+    copy(path.join(dir,file),path.join(app,'node_modules',name,file))
   }
 }
 for (const file of ['scripts/install.ps1','tests/latency.html','tests/pattern.html','tests/phone-report.js','docs/BENCHMARKS.md','README.md','PERFORMANCE.md','THIRD_PARTY.md']) {
