@@ -35,7 +35,7 @@ for(const [name,files] of Object.entries({
 }
 copy(path.join(root,'THIRD_PARTY.md'),path.join(out,'THIRD_PARTY.md'))
 copy(path.join(root,'.cache/media-sdk/libdatachannel-v0.25.0-windows-x64/LICENSE'),path.join(out,'LICENSE-libdatachannel'))
-copy(path.join(__dirname,'README.md'),path.join(out,'README.md'))
+for(const doc of ['README.md','REPORT.md','BENCHMARK.md'])copy(path.join(__dirname,doc),path.join(out,doc))
 execFileSync(path.join(runtime,'node.exe'),['-e',`
   for(const dep of ['qrcode-generator','ws','js-sha256/build/sha256.min.mjs']) {
     if(!require.resolve(dep).startsWith(process.cwd()+require('node:path').sep)) throw Error(dep)
