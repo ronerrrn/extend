@@ -17,7 +17,7 @@ const synthetic=args.includes('--pattern')
 const check=args.includes('--check')
 const portrait=args.includes('--portrait')
 const {dimensions,rotateDesktop}=require('./orientation.cjs')
-const size=dimensions(portrait)
+let size
 let rotating,verticalMode=portrait
 const follow=args.includes('--follow-phone')
 const fmt=n=>Number.isFinite(n)?n.toFixed(1):'—'
@@ -73,7 +73,7 @@ function toggleDesktop(requested=!verticalMode,peer) {
   }).then(vertical=>{
     verticalMode=vertical
     post('O',vertical?'portrait':'landscape')
-    console.log(vertical?'MttVDD 1080×1920':'MttVDD 1920×1080')
+    console.log(vertical?'MttVDD portrait':'MttVDD landscape')
   }).catch(()=>{
     if (stopping || stale()) return
     console.error('Не удалось повернуть MttVDD. Проверьте конфигурацию экранов.')
@@ -109,6 +109,12 @@ async function run() {
     stage='--follow-phone доступен только для --desktop'
     throw Error('mode')
   }
+  stage='параметры изображения'
+  const fps=Number(option('fps')??60)
+  const mbps=Number(option('mbps')??12)
+  const short=Number(option('size')??1080)
+  if (![30,60,120].includes(fps) || ![5,12,24].includes(mbps) || (synthetic && short!==1080)) throw Error('mode')
+  size=dimensions(portrait,short)
   await fs.mkdir(dir,{recursive:true})
   stage='окно и уведомления о блокировке Windows'
   await openPanel()
@@ -132,11 +138,9 @@ async function run() {
     ensureLive()
   }
   stage='локальный сервер или запись'
-  const fps=Number(option('fps')??60)
-  if (![60,120].includes(fps)) throw Error('fps')
   rec=record(dir,option('record'),display,()=>console.warn('Диагностика неполна'))
   if (rec.file) console.log(rec.file)
-  host=nativeServer(nic,{synthetic,portrait,follow:follow?toggleDesktop:undefined,fps,status,sample:rec.sample,info:(kind,data)=>{
+  host=nativeServer(nic,{synthetic,portrait,follow:follow?toggleDesktop:undefined,fps,mbps,status,sample:rec.sample,info:(kind,data)=>{
     if (kind==='recovery') post('T','Восстановление дисплея…')
     console.log(kind,data??'')
   }})

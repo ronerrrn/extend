@@ -27,12 +27,12 @@ struct Stats {
         encode += encoding;
         send += sending;
     }
-    std::string report(Time now, unsigned width, unsigned height, unsigned limit, bool synthetic) {
+    std::string report(Time now, unsigned width, unsigned height, unsigned limit, bool synthetic, unsigned target = 12) {
         const double seconds = ms(start,now)/1000;
         if (seconds < 1) return {};
         std::ostringstream s;
         s << "{\"width\":" << width << ",\"height\":" << height << ",\"fpsLimit\":" << limit
-          << ",\"synthetic\":" << synthetic << ",\"capture\":" << captured/seconds
+          << ",\"target\":" << target << ",\"synthetic\":" << synthetic << ",\"capture\":" << captured/seconds
           << ",\"fps\":" << encoded/seconds << ",\"sent\":" << encoded/seconds
           << ",\"mbps\":" << bytes*8e-6/seconds << ",\"keyframes\":" << keyframes
           << ",\"coalesced\":" << skipped << ",\"repeats\":" << repeats << ",\"retries\":" << retries;

@@ -39,6 +39,18 @@ test('landscape to portrait and back preserves the original detach plan',async t
   await cold()
   assert.equal(vdd.active,false)
 })
+test('rotation preserves selected pixel dimensions at 720p and 900p',async t=>{
+  assert.throws(()=>dimensions(false,800))
+  for (const short of [720,900]) {
+    const {screens,vdd,rotate}=await fixture(t)
+    await screens.attach(dimensions(false,short))
+    assert.equal(await rotate(),true)
+    assert.equal(vdd.width,short)
+    assert.equal(await rotate(),false)
+    assert.equal(vdd.height,short)
+    await screens.restore()
+  }
+})
 test('no rotation on shutdown, unexpected mode, different physical topology or replaced monitor',async t=>{
   const {screens,primary,vdd,rotate,writes}=await fixture(t)
   await screens.attach(dimensions(false))

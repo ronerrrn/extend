@@ -73,7 +73,7 @@ function sourceArg(synthetic,portrait) {
   return portrait?'--pattern-portrait':'--pattern'
 }
 
-function nativeServer(nic, {synthetic=false, portrait=false, follow, fps=60, status=()=>{}, sample=()=>{}, info=()=>{}}={}) {
+function nativeServer(nic, {synthetic=false, portrait=false, follow, fps=60, mbps=12, status=()=>{}, sample=()=>{}, info=()=>{}}={}) {
   let active
   const children = new Set()
   const server = new LocalServer(nic, signal, status)
@@ -129,7 +129,7 @@ function nativeServer(nic, {synthetic=false, portrait=false, follow, fps=60, sta
     proc.stdout.on('data',chunk=>{
       try { parse(chunk) } catch { info('invalid worker response'); fail() }
     })
-    proc.stdin.write(packet(Buffer.concat([Buffer.from([fps]),Buffer.from(nic.address)])))
+    proc.stdin.write(packet(Buffer.concat([Buffer.from([fps,mbps]),Buffer.from(nic.address)])))
   }
   function signal({type,id,sdp,data}) {
     try {

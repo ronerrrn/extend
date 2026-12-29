@@ -17,7 +17,7 @@ int main() try {
             if (scaled && (c.width != (turn ? 720u : 1280u) || c.height != (turn ? 1280u : 720u)))
                 throw std::runtime_error("720p scale");
             Pattern pattern(d,c);
-            Encoder encoder(d,c,profile,fps,12000000);
+            Encoder encoder(d,c,profile,fps,hd720 ? 5000000 : 24000000);
             for (int i = 0; i < 10; ++i) {
                 pattern.draw(i);
                 c.convert();

@@ -30,6 +30,11 @@ int main() {
     CHECK(budget.retry(t) && budget.retry(t + 7900ms) && !budget.retry(t + 8s));
     budget.frame();
     CHECK(budget.retry(t + 9s));
+    for (unsigned level : {31u,32u,40u,41u,42u,50u,51u}) {
+        CHECK((limits(level,30)==VideoLimits{30,level<40}));
+        CHECK(bitrateMbps(level,5)==5 && bitrateMbps(level,12)==12);
+    }
+    CHECK(bitrateMbps(31,24)==14 && bitrateMbps(40,24)==20 && bitrateMbps(42,24)==24);
     CHECK((limits(31,60) == VideoLimits{30, true}));
     CHECK((limits(31,120) == VideoLimits{30, true}));
     CHECK((limits(32,60) == VideoLimits{60, true}));

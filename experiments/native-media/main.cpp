@@ -10,10 +10,10 @@ namespace media {
 using namespace std::chrono_literals;
 struct Mode {
     Profile profile;
-    UINT fps;
+    UINT fps, mbps;
     bool limit720;
 };
-Mode negotiate(Peer& peer, const Pipe& pipe, UINT requested) {
+Mode negotiate(Peer& peer, const Pipe& pipe, UINT requested, UINT mbps) {
     // Validated by the trusted signaling parent. No command-line SDP or pairing material.
     auto answer = pipe.read();
     if (answer.size() < 5) throw std::runtime_error("answer");
@@ -27,7 +27,7 @@ Mode negotiate(Peer& peer, const Pipe& pipe, UINT requested) {
         Sleep(10);
     }
     const auto cap = limits(level, requested);
-    return {profile, cap.fps, cap.limit720};
+    return {profile, cap.fps, bitrateMbps(level,mbps), cap.limit720};
 }
 
 class FrameTimer {
@@ -56,7 +56,7 @@ struct Stream {
     Cadence cadence{mode.fps};
     FrameTimer timer{};
     void report(const Converter& c, bool synthetic) {
-        auto json = stats.report(Clock::now(), c.width, c.height, mode.fps, synthetic);
+        auto json = stats.report(Clock::now(), c.width, c.height, mode.fps, synthetic, mode.mbps);
         if (!json.empty()) pipe.send("T" + json);
     }
     void submit(Encoder& encoder, Time frame) {
@@ -78,7 +78,7 @@ struct Stream {
         Device d(cards.front().Get());
         Converter c(d,portrait ? 1080 : 1920,portrait ? 1920 : 1080,0,mode.limit720);
         Pattern test(d,c);
-        Encoder encoder(d,c,mode.profile,mode.fps,12000000);
+        Encoder encoder(d,c,mode.profile,mode.fps,mode.mbps * 1000000);
         for (unsigned i = 0; pipe.alive() && peer.connected(); ++i) {
             timer.waitUntil(cadence.due);
             auto now = Clock::now();
@@ -95,7 +95,7 @@ struct Stream {
         while (pipe.alive() && peer.connected()) {
             try {
                 Desktop src(findSource(identity),mode.limit720);
-                Encoder encoder(src.device,src.converter,mode.profile,mode.fps,12000000);
+                Encoder encoder(src.device,src.converter,mode.profile,mode.fps,mode.mbps * 1000000);
                 bool fresh = false;
                 const auto opened = Clock::now();
                 while (pipe.alive() && peer.connected()) {
@@ -133,8 +133,10 @@ int serve(bool synthetic, bool portrait) {
     Pipe pipe;
     auto request = pipe.read();
     const UINT requested = static_cast<uint8_t>(request[0]);
-    if (requested != 60 && requested != 120) return 2;
-    auto ip = request.substr(1);
+    if (request.size() < 3 || (requested != 30 && requested != 60 && requested != 120)) return 2;
+    const UINT mbps = static_cast<uint8_t>(request[1]);
+    if (mbps != 5 && mbps != 12 && mbps != 24) return 2;
+    auto ip = request.substr(2);
     auto ips = hardwareIps();
     if (std::find(ips.begin(),ips.end(),ip) == ips.end()) return 3;
     struct Cleanup {
@@ -146,7 +148,7 @@ int serve(bool synthetic, bool portrait) {
     } cleanup{pipe};
     Peer peer;
     pipe.send("O" + peer.offer(ip, requested==120));
-    auto mode = negotiate(peer,pipe,requested);
+    auto mode = negotiate(peer,pipe,requested,mbps);
     pipe.send("C");
     Stream stream{pipe,peer,mode};
     if (synthetic) stream.pattern(portrait);

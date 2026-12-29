@@ -60,9 +60,16 @@ struct VideoLimits {
     bool operator==(const VideoLimits&) const = default;
 };
 inline VideoLimits limits(unsigned level, unsigned requested) {
+    if (requested == 30) return {30,level < 40};
     // H.264 Annex A: 120 fps requires 432000 MB/s at 720p or 979200 at 1080p.
     if (requested == 120 && level >= 42) return {120, level < 51};
     return {level >= 42 || level == 32 ? 60u : 30u, level < 40};
+}
+
+// Baseline/Main limits also work for High. A larger VBV must not raise the
+// output SPS above the receiver's negotiated level.
+inline unsigned bitrateMbps(unsigned level, unsigned requested) {
+    return std::min(requested, level == 31 ? 14u : level <= 40 ? 20u : 24u);
 }
 
 // Set the next acquisition deadline. Wake-up jitter can cost part of a slot, never a burst.
