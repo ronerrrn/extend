@@ -30,8 +30,22 @@ int main() {
     CHECK(budget.retry(t) && budget.retry(t + 7900ms) && !budget.retry(t + 8s));
     budget.frame();
     CHECK(budget.retry(t + 9s));
-    CHECK(rate(31,120)==30 && rate(32,120)==60 && rate(42,120)==60);
-    CHECK(rate(50,120)==60 && rate(51,120)==120 && rate(51,60)==60);
+    CHECK((limits(31,60) == VideoLimits{30, true}));
+    CHECK((limits(31,120) == VideoLimits{30, true}));
+    CHECK((limits(32,60) == VideoLimits{60, true}));
+    CHECK((limits(32,120) == VideoLimits{60, true}));
+    CHECK((limits(40,60) == VideoLimits{30, false}));
+    CHECK((limits(40,120) == VideoLimits{30, false}));
+    CHECK((limits(41,60) == VideoLimits{30, false}));
+    CHECK((limits(41,120) == VideoLimits{30, false}));
+    CHECK((limits(42,60) == VideoLimits{60, false}));
+    CHECK((limits(42,120) == VideoLimits{120, true}));
+    CHECK((limits(50,60) == VideoLimits{60, false}));
+    CHECK((limits(50,120) == VideoLimits{120, true}));
+    CHECK((limits(51,60) == VideoLimits{60, false}));
+    CHECK((limits(51,120) == VideoLimits{120, false}));
+    CHECK((limits(52,60) == VideoLimits{60, false}));
+    CHECK((limits(52,120) == VideoLimits{120, false}));
     for (unsigned limit : {30u,60u,120u}) {
         Cadence schedule(limit);
         Time now = t + 2s;

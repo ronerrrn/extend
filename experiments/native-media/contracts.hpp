@@ -54,9 +54,15 @@ struct Identity {
         return monitor == screen.monitor;
     }
 };
-inline unsigned rate(unsigned level, unsigned requested) {
-    if (level >= 51 && requested == 120) return 120;
-    return level >= 42 || level == 32 ? 60 : 30;
+struct VideoLimits {
+    unsigned fps;
+    bool limit720;
+    bool operator==(const VideoLimits&) const = default;
+};
+inline VideoLimits limits(unsigned level, unsigned requested) {
+    // H.264 Annex A: 120 fps requires 432000 MB/s at 720p or 979200 at 1080p.
+    if (requested == 120 && level >= 42) return {120, level < 51};
+    return {level >= 42 || level == 32 ? 60u : 30u, level < 40};
 }
 
 // Set the next acquisition deadline. Wake-up jitter can cost part of a slot, never a burst.

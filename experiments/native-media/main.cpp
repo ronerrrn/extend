@@ -26,7 +26,8 @@ Mode negotiate(Peer& peer, const Pipe& pipe, UINT requested) {
         if (peer.failed() || !pipe.alive() || Clock::now() > deadline) throw std::runtime_error("connect");
         Sleep(10);
     }
-    return {profile, rate(level,requested), level < 40};
+    const auto cap = limits(level, requested);
+    return {profile, cap.fps, cap.limit720};
 }
 
 class FrameTimer {
