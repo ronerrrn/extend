@@ -16,7 +16,9 @@ const option=key=>args.find(a=>a.startsWith('--'+key+'='))?.slice(key.length+3)
 const synthetic=args.includes('--pattern')
 const check=args.includes('--check')
 const portrait=args.includes('--portrait')
-const size=portrait?{width:1080,height:1920}:{width:1920,height:1080}
+const {dimensions,rotateDesktop}=require('./orientation.cjs')
+const size=dimensions(portrait)
+let rotating
 const fmt=n=>Number.isFinite(n)?n.toFixed(1):'—'
 async function devices(...parameters) {
   const {stdout}=await promisify(execFile)(path.join(root,'build/display.exe'),parameters.map(String),
@@ -57,6 +59,18 @@ function display(kind,d) {
   if (kind==='rx') post('V','Вывод '+fmt(d.shown)+' FPS   ·   Буфер '+fmt(d.bufferMs)+' мс   ·   Фризы '+(d.freezes??'—'))
   if (kind==='system') post('M','CPU '+fmt(d.cpu)+'%   GPU '+fmt(d.gpu)+'%   RAM '+fmt(d.ramMiB)+'   VRAM '+fmt(d.vramMiB)+' МиБ')
 }
+function toggleDesktop() {
+  if (stopping || synthetic || !host || rotating || !screens.owned) return
+  rotating=rotateDesktop(dir,screens,devices,ensureLive).then(vertical=>{
+    post('O',vertical?'portrait':'landscape')
+    console.log(vertical?'MttVDD 1080×1920':'MttVDD 1920×1080')
+  }).catch(()=>{
+    if (stopping) return
+    console.error('Не удалось повернуть MttVDD. Проверьте конфигурацию экранов.')
+    process.exitCode=1
+    stop()
+  }).finally(()=>{rotating=undefined})
+}
 async function openPanel() {
   panel=spawn(bin('media-panel'),check?['--check']:[],{stdio:['pipe','pipe','ignore'],windowsHide:true})
   await new Promise((resolve,reject)=>{
@@ -68,6 +82,7 @@ async function openPanel() {
     createInterface({input:panel.stdout}).on('line',line=>{
       if (line==='ready') {clearTimeout(timer);resolve()}
       if (line==='stop') stop()
+      if (line==='rotate') toggleDesktop()
       if (line==='reset' && !stopping) host?.server.reset()
     })
   })
@@ -112,6 +127,7 @@ async function run() {
   }})
   await host.server.start()
   host.server.inspect(true)
+  if (!synthetic) post('O',portrait?'portrait':'landscape')
   await stopped
 }
 process.on('SIGINT',stop)
@@ -120,12 +136,16 @@ run().catch(e=>{
   if (!stopping || stage.startsWith('окно')) {
     console.error('Ошибка запуска — '+stage)
     if (e.stderr?.includes('SetDisplayConfig: 5')) console.error('Windows отказала в изменении конфигурации дисплея.')
+    const rc=e.stderr?.match(/ChangeDisplaySettingsEx returned (-?\d+)/)
+    if (rc) console.error('Windows отклонила режим '+size.width+'×'+size.height+' (код '+rc[1]+').')
+    if (e.stderr?.includes('Windows did not apply display mode')) console.error('Windows не применила запрошенное разрешение.')
     process.exitCode=1
   }
 }).finally(async()=>{
   stop()
   panel?.stdin.end()
   const closing=host?.close()
+  await rotating
   try { await screens.restore() } catch {
     console.error('Проверьте положение MttVDD в настройках Windows. Журнал сохранён.')
     process.exitCode=1

@@ -12,6 +12,7 @@ sealed class Panel : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int show);
+    readonly Button rotate, reset, finish;
     readonly PictureBox qr = new PictureBox();
     readonly Label state, address, code, sender, viewer, system;
     readonly bool check;
@@ -48,8 +49,15 @@ sealed class Panel : Form {
         sender=Line(450,31,10,accent,"");
         viewer=Line(482,30,10,Color.White,"");
         system=Line(513,30,9,Color.Silver,"");
-        ActionButton(24,"Новый код",delegate { Console.WriteLine("reset"); });
-        ActionButton(249,"Завершить",Close);
+        reset=ActionButton(24,"Новый код",delegate { Console.WriteLine("reset"); });
+        finish=ActionButton(249,"Завершить",Close);
+        rotate=ActionButton(172,"Повернуть",RequestRotation);
+        rotate.Visible=false;
+    }
+    void RequestRotation() {
+        rotate.Enabled=false;
+        rotate.Text="Поворот…";
+        Console.WriteLine("rotate");
     }
     protected override void OnShown(EventArgs args) {
         base.OnShown(args);
@@ -58,7 +66,13 @@ sealed class Panel : Form {
         if (!IsWindowVisible(Handle)) ShowWindow(Handle,1);
         if (!IsWindowVisible(Handle)) { Close(); return; }
         Console.WriteLine("ready");
-        if (check) { Close(); return; }
+        if (check) {
+            UpdateLine("Olandscape");
+            if (!rotate.Visible || !rotate.Enabled || rotate.Text!="В книжный") Environment.ExitCode=4;
+            UpdateLine("Oportrait");
+            if (rotate.Text!="В альбомный" || rotate.Right>=finish.Left) Environment.ExitCode=4;
+            Close(); return;
+        }
         var reader=new Thread(Read) { IsBackground=true };
         reader.Start();
     }
@@ -84,6 +98,12 @@ sealed class Panel : Form {
             case 'Q':
                 using (var stream=new MemoryStream(Convert.FromBase64String(text)))
                 using (var image=Image.FromStream(stream)) qr.Image=new Bitmap(image);
+                break;
+            case 'O':
+                reset.Width=rotate.Width=finish.Width=136;
+                finish.Left=320;
+                rotate.Text=text=="portrait" ? "В альбомный" : "В книжный";
+                rotate.Enabled=rotate.Visible=true;
                 break;
             case 'A': address.Text=text; break;
             case 'K': code.Text=text; break;
@@ -112,6 +132,6 @@ sealed class Panel : Form {
             if (!created) return 3;
             Application.Run(new Panel(args.Length==1 && args[0]=="--check"));
         }
-        return 0;
+        return Environment.ExitCode;
     }
 }
