@@ -1,0 +1,65 @@
+#pragma once
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace media {
+using Clock = std::chrono::steady_clock;
+using Time = Clock::time_point;
+inline double ms(Time a, Time b) {
+    return std::chrono::duration<double, std::milli>(b - a).count();
+}
+inline uint32_t ticks(Time start, Time frame) {
+    return static_cast<uint32_t>(std::chrono::duration_cast<
+        std::chrono::duration<int64_t, std::ratio<1, 90000>>>(frame - start).count());
+}
+
+struct Screen {
+    std::wstring name, monitor;
+    bool vdd, primary, active;
+    int x, y, width, height, orientation, hz;
+    bool operator==(const Screen&) const = default;
+};
+inline std::optional<Screen> select(const std::vector<Screen>& screens) {
+    const Screen* target = nullptr;
+    bool primary = false;
+    for (const auto& s : screens) {
+        if (s.vdd) {
+            if (target || s.primary || !s.active || s.monitor.find(L"#MTT1337#") == s.monitor.npos)
+                return {};
+            target = &s;
+        } else if (s.active && s.primary) primary = true;
+    }
+    if (!target || !primary) return {};
+    auto& t = *target;
+    const auto w = std::max(t.width, t.height), h = std::min(t.width, t.height);
+    if (!((w == 1920 && h == 1080) || (w == 1600 && h == 900) || (w == 1280 && h == 720))
+        || t.hz < 1 || t.hz > 60 || t.orientation < 0 || t.orientation > 3) return {};
+    for (const auto& s : screens) {
+        if (!s.vdd && s.active && (s.name == t.name ||
+            (s.x < t.x + t.width && t.x < s.x + s.width &&
+             s.y < t.y + t.height && t.y < s.y + s.height))) return {};
+    }
+    return t;
+}
+
+// Keep the monitor identity across mode changes. Never follow a recycled DISPLAY number.
+struct Identity {
+    std::wstring monitor;
+    bool accept(const Screen& screen) {
+        if (monitor.empty()) monitor = screen.monitor;
+        return monitor == screen.monitor;
+    }
+};
+struct Recovery {
+    std::optional<Time> since;
+    bool retry(Time now) {
+        if (!since) since = now;
+        return now - *since < std::chrono::seconds(8);
+    }
+    void frame() { since.reset(); }
+};
+}
