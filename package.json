@@ -1,7 +1,7 @@
 {
   "name": "extend-monitor",
   "productName": "Extend",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "description": "Windows virtual display for Android over LAN (native Android app and browser client)",
   "main": "app/main.js",
