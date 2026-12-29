@@ -54,6 +54,21 @@ struct Identity {
         return monitor == screen.monitor;
     }
 };
+inline unsigned rate(unsigned level, unsigned requested) {
+    if (level >= 51 && requested == 120) return 120;
+    return level >= 42 || level == 32 ? 60 : 30;
+}
+
+// Set the next acquisition deadline. Wake-up jitter can cost part of a slot, never a burst.
+struct Cadence {
+    Clock::duration period;
+    Time due{};
+    explicit Cadence(unsigned fps) : period(std::chrono::nanoseconds(1000000000LL/fps)) {}
+    void consumed(Time now) {
+        if (now >= due + period) due = now;
+        due = std::max(due + period, now + period * 9 / 10);
+    }
+};
 struct Recovery {
     std::optional<Time> since;
     bool retry(Time now) {

@@ -98,9 +98,11 @@ async function run() {
     ensureLive()
   }
   stage='локальный сервер или запись'
+  const fps=Number(option('fps')??60)
+  if (![60,120].includes(fps)) throw Error('fps')
   rec=record(dir,option('record'),display,()=>console.warn('Диагностика неполна'))
   if (rec.file) console.log(rec.file)
-  host=nativeServer(nic,{synthetic,status,sample:rec.sample,info:(kind,data)=>{
+  host=nativeServer(nic,{synthetic,fps,status,sample:rec.sample,info:(kind,data)=>{
     if (kind==='recovery') post('T','Восстановление дисплея…')
     console.log(kind,data??'')
   }})

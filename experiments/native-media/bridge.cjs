@@ -6,7 +6,7 @@ const path = require('node:path')
 const { privateIp, validAnswer } = require('../../app/lan')
 const { LocalServer } = require('../../app/server')
 const exe = path.resolve(__dirname,'../../build/native/Release/extend-media.exe')
-const profiles = new Map([[96,'4200'],[97,'4d00'],[98,'6400'],[99,'42e0'],[100,'4200'],[101,'4d00'],[102,'42e0']])
+const profiles = new Map([[96,'4200'],[97,'4d00'],[98,'6400'],[99,'42e0'],[100,'4200'],[101,'4d00'],[102,'42e0'],[103,'4200'],[104,'4d00'],[105,'6400'],[106,'42e0']])
 
 async function interfaces() {
   const { stdout } = await promisify(execFile)(exe,['--interfaces'],{windowsHide:true,timeout:5000})
@@ -15,14 +15,14 @@ async function interfaces() {
     allowed.has(i.address) && i.netmask !== '0.0.0.0')
 }
 
-function negotiate(sdp) {
+function negotiate(sdp, fps=60) {
   if (!validAnswer(sdp) || !/^[\x09\x0a\x0d\x20-\x7e]+$/.test(sdp)) throw Error('answer')
   const lines = sdp.split(/\r?\n/).map(x=>x.trim().toLowerCase())
   const pts = lines.find(x=>x.startsWith('m=video ')).split(/\s+/).slice(3)
   const delay = lines.some(x=>/^a=extmap:6(?:\/recvonly)? http:\/\/www\.webrtc\.org\/experiments\/rtp-hdrext\/playout-delay$/.test(x))
   let best
   for (const pt of pts) {
-    if (!profiles.has(+pt) || !lines.includes('a=rtpmap:'+pt+' h264/90000')) continue
+    if ((fps!==120 && +pt>=103) || !profiles.has(+pt) || !lines.includes('a=rtpmap:'+pt+' h264/90000')) continue
     const prefix = 'a=fmtp:'+pt+' '
     const fmts = lines.filter(x=>x.startsWith(prefix))
     if (fmts.length !== 1) continue
@@ -36,8 +36,10 @@ function negotiate(sdp) {
     if (!compatible) continue
     const level = parseInt(id.slice(4),16)
     if (![31,32,40,41,42,50,51,52,60,61,62].includes(level)) continue
-    const rank = Math.min(42,level)
-    if (!best || rank > best.rank) best = {pt:+pt,level,rank,delay}
+    const offerLevel = +pt>=103 ? 51 : +pt>=100 ? 31 : +pt===98 ? 50 : 42
+    const usable = params.get('level-asymmetry-allowed')==='1' ? level : Math.min(level,offerLevel)
+    const rank = Math.min(fps===120?51:42,usable)
+    if (!best || rank > best.rank) best = {pt:+pt,level:usable,rank,delay}
   }
   if (!best) throw Error('no supported H264 profile')
   return best
@@ -65,7 +67,7 @@ function parser(onMessage) {
   }
 }
 
-function nativeServer(nic, {synthetic=false, status=()=>{}, sample=()=>{}, info=()=>{}}={}) {
+function nativeServer(nic, {synthetic=false, fps=60, status=()=>{}, sample=()=>{}, info=()=>{}}={}) {
   let active
   const children = new Set()
   const server = new LocalServer(nic, signal, status)
@@ -121,7 +123,7 @@ function nativeServer(nic, {synthetic=false, status=()=>{}, sample=()=>{}, info=
     proc.stdout.on('data',chunk=>{
       try { parse(chunk) } catch { info('invalid worker response'); fail() }
     })
-    proc.stdin.write(packet(nic.address))
+    proc.stdin.write(packet(Buffer.concat([Buffer.from([fps]),Buffer.from(nic.address)])))
   }
   function signal({type,id,sdp,data}) {
     try {
@@ -130,7 +132,7 @@ function nativeServer(nic, {synthetic=false, status=()=>{}, sample=()=>{}, info=
       if (type === 'leave') return stop()
       if (type === 'metrics') return sample('rx',data)
       if (type !== 'answer') return
-      const {pt,level,delay} = negotiate(sdp)
+      const {pt,level,delay} = negotiate(sdp,fps)
       info('H264', {pt,level,delay})
       active.proc.stdin.write(packet(Buffer.concat([Buffer.from([pt,level,delay?1:2]),Buffer.from(sdp)])))
     } catch { info('negotiation failed'); server.fromSender('fail',id) }

@@ -26,3 +26,10 @@ test('bounded IPC supports fragmentation and coalescing',()=>{
   assert.throws(()=>parse(Buffer.alloc(4,255)))
   assert.throws(()=>packet(Buffer.alloc(64001)))
 })
+test('high level payloads are opt-in and honor asymmetric level signaling',()=>{
+  const fast=answer.replaceAll('102','106').replace('42e01f','42e033')
+  assert.throws(()=>negotiate(fast))
+  assert.equal(negotiate(fast,120).level,51)
+  assert.equal(negotiate(answer.replace('42e01f','42e033'),120).level,31)
+  assert.equal(negotiate(answer.replace('42e01f','42e033;level-asymmetry-allowed=1'),120).level,51)
+})

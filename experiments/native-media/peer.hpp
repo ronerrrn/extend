@@ -15,18 +15,21 @@ struct Format {
     Profile profile;
 };
 inline constexpr Format formats[]{
+    {103,"420033",Profile::baseline}, {104,"4d0033",Profile::main},
+    {105,"640033",Profile::high}, {106,"42e033",Profile::baseline},
     {96,"42002a",Profile::baseline}, {97,"4d002a",Profile::main},
     {98,"640032",Profile::high}, {99,"42e02a",Profile::baseline},
     {100,"42001f",Profile::baseline}, {101,"4d001f",Profile::main},
     {102,"42e01f",Profile::baseline}
 };
-inline std::string videoDescription(uint32_t ssrc) {
+inline std::string videoDescription(uint32_t ssrc, bool fast) {
     std::string line = "m=video 9 UDP/TLS/RTP/SAVPF";
-    for (auto f : formats) line += " " + std::to_string(f.pt);
+    for (auto f : formats) if (fast || f.pt < 103) line += " " + std::to_string(f.pt);
     line += "\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\na=sendonly\r\na=rtcp-mux\r\n"
             "a=extmap:6 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay\r\n"
             "a=msid:extend screen\r\n";
     for (auto f : formats) {
+        if (!fast && f.pt >= 103) continue;
         auto pt = std::to_string(f.pt);
         line += "a=rtpmap:" + pt + " H264/90000\r\na=fmtp:" + pt +
             " level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=" + f.id +
@@ -58,7 +61,7 @@ public:
         if (pc >= 0) rtcDeletePeerConnection(pc);
         // Global cleanup runs after the peer and all media resources have been released.
     }
-    std::string offer(const std::string& ip) {
+    std::string offer(const std::string& ip, bool fast) {
         rtcConfiguration config{};
         config.bindAddress = ip.c_str();
         config.disableAutoNegotiation = true;
@@ -72,7 +75,7 @@ public:
         rtcCheck(rtcSetStateChangeCallback(pc, [](int, rtcState s, void* p) {
             if (p) static_cast<Peer*>(p)->state = s;
         }));
-        rtcCheck(track = rtcAddTrack(pc, videoDescription(ssrc).c_str()));
+        rtcCheck(track = rtcAddTrack(pc, videoDescription(ssrc, fast).c_str()));
         rtcSetUserPointer(track, this);
         rtcCheck(rtcSetLocalDescription(pc, "offer"));
         for (int i = 0; i < 300 && !gathered; ++i) Sleep(10);

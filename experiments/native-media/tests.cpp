@@ -30,6 +30,22 @@ int main() {
     CHECK(budget.retry(t) && budget.retry(t + 7900ms) && !budget.retry(t + 8s));
     budget.frame();
     CHECK(budget.retry(t + 9s));
+    CHECK(rate(31,120)==30 && rate(32,120)==60 && rate(42,120)==60);
+    CHECK(rate(50,120)==60 && rate(51,120)==120 && rate(51,60)==60);
+    for (unsigned limit : {30u,60u,120u}) {
+        Cadence schedule(limit);
+        Time now = t + 2s;
+        unsigned n = 0;
+        while (now < t+12s) {
+            schedule.consumed(now);
+            now = schedule.due + 150us;
+            ++n;
+        }
+        CHECK(n==limit*10);
+        now += 1s;
+        schedule.consumed(now);
+        CHECK(schedule.due==now+schedule.period);
+    }
     Stats stats;
     stats.start = t;
     stats.image(t,2,1,1);

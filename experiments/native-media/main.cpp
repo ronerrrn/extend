@@ -13,7 +13,7 @@ struct Mode {
     UINT fps;
     bool limit720;
 };
-Mode negotiate(Peer& peer, const Pipe& pipe) {
+Mode negotiate(Peer& peer, const Pipe& pipe, UINT requested) {
     // Validated by the trusted signaling parent. No command-line SDP or pairing material.
     auto answer = pipe.read();
     if (answer.size() < 5) throw std::runtime_error("answer");
@@ -26,9 +26,25 @@ Mode negotiate(Peer& peer, const Pipe& pipe) {
         if (peer.failed() || !pipe.alive() || Clock::now() > deadline) throw std::runtime_error("connect");
         Sleep(10);
     }
-    return {profile, level >= 42 || level == 32 ? 60u : 30u, level < 40};
+    return {profile, rate(level,requested), level < 40};
 }
 
+class FrameTimer {
+    // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION is available from Windows 10 1803.
+    HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 2, TIMER_MODIFY_STATE | SYNCHRONIZE);
+public:
+    FrameTimer() = default;
+    FrameTimer(const FrameTimer&) = delete;
+    ~FrameTimer() { if (timer) CloseHandle(timer); }
+    void waitUntil(Time deadline) {
+        auto remaining = deadline - Clock::now();
+        if (remaining <= Clock::duration::zero()) return;
+        LARGE_INTEGER delay{};
+        delay.QuadPart = -std::max<int64_t>(1, std::chrono::duration_cast<std::chrono::nanoseconds>(remaining).count()/100);
+        if (!timer || !SetWaitableTimer(timer,&delay,0,nullptr,nullptr,FALSE) ||
+            WaitForSingleObject(timer,50) != WAIT_OBJECT_0) std::this_thread::sleep_until(deadline);
+    }
+};
 struct Stream {
     const Pipe& pipe;
     Peer& peer;
@@ -36,6 +52,8 @@ struct Stream {
     Time origin = Clock::now();
     Time last{};
     Stats stats{};
+    Cadence cadence{mode.fps};
+    FrameTimer timer{};
     void report(const Converter& c, bool synthetic) {
         auto json = stats.report(Clock::now(), c.width, c.height, mode.fps, synthetic);
         if (!json.empty()) pipe.send("T" + json);
@@ -51,6 +69,7 @@ struct Stream {
             }
         });
         last = frame;
+        cadence.consumed(frame);
     }
     void pattern() {
         auto cards = adapters();
@@ -60,13 +79,13 @@ struct Stream {
         Pattern test(d,c);
         Encoder encoder(d,c,mode.profile,mode.fps,12000000);
         for (unsigned i = 0; pipe.alive() && peer.connected(); ++i) {
+            timer.waitUntil(cadence.due);
             auto now = Clock::now();
             test.draw(i);
             c.convert();
             stats.image(now,0,ms(now,Clock::now()),0);
             submit(encoder,now);
             report(c,true);
-            std::this_thread::sleep_until(now + std::chrono::microseconds(1000000 / mode.fps));
         }
     }
     void desktop() {
@@ -79,7 +98,8 @@ struct Stream {
                 bool fresh = false;
                 const auto opened = Clock::now();
                 while (pipe.alive() && peer.connected()) {
-                    if (mode.fps == 30 && fresh) std::this_thread::sleep_until(last + 32ms);
+                    // Pace before AcquireNextFrame so DXGI coalesces updates while the source runs faster.
+                    timer.waitUntil(cadence.due);
                     auto frame = src.next();
                     if (frame) {
                         stats.image(frame->acquired,frame->acquireMs,frame->submitMs,frame->skipped);
@@ -110,7 +130,10 @@ struct Stream {
 
 int serve(bool synthetic) {
     Pipe pipe;
-    auto ip = pipe.read();
+    auto request = pipe.read();
+    const UINT requested = static_cast<uint8_t>(request[0]);
+    if (requested != 60 && requested != 120) return 2;
+    auto ip = request.substr(1);
     auto ips = hardwareIps();
     if (std::find(ips.begin(),ips.end(),ip) == ips.end()) return 3;
     struct Cleanup {
@@ -121,8 +144,8 @@ int serve(bool synthetic) {
         }
     } cleanup{pipe};
     Peer peer;
-    pipe.send("O" + peer.offer(ip));
-    auto mode = negotiate(peer,pipe);
+    pipe.send("O" + peer.offer(ip, requested==120));
+    auto mode = negotiate(peer,pipe,requested);
     pipe.send("C");
     Stream stream{pipe,peer,mode};
     if (synthetic) stream.pattern();
