@@ -15,3 +15,17 @@ test('warmup excluded, gaps summed, worst one-second p99 labeled, missing receiv
   assert.equal(result.worstSecond_gapP99,69)
   assert.deepEqual(result.issues,['incomplete rx','incomplete system'])
 })
+test('a short peak or an idle interval cannot validate a sustained-rate run',()=>{
+  const rows=[
+    {at:0,kind:'rx',shown:1,dropped:3},
+    {at:12000,kind:'tx',capture:0,fps:1,fpsLimit:60},
+    {at:13000,kind:'tx',capture:144,fps:144,fpsLimit:60},
+    {at:14000,kind:'rx',shown:119.38,dropped:7}
+  ]
+  const {session}=require('./summary.cjs')
+  assert.equal(session(rows).shownPeak,119.38)
+  assert.equal(session(rows).dropped,4)
+  assert.equal(session(rows).noUpdateSamples,1)
+  assert.ok(summarize(rows).issues.includes('nominal fps exceeded'))
+  assert.ok(summarize(rows).issues.includes('interval without source updates'))
+})

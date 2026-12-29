@@ -3,6 +3,26 @@ const fs=require('node:fs')
 const path=require('node:path')
 const { summary }=require('../../tests/phone-report')
 const round=x=>Number.isFinite(x)?+x.toFixed(2):null
+// The full session includes warm-up and still desktops. Peaks are interval samples.
+function session(rows) {
+  const values=(kind,k)=>rows.filter(r=>r.kind===kind && Number.isFinite(r[k])).map(r=>r[k])
+  const peak=(kind,k)=>{ const v=values(kind,k); return v.length?Math.max(...v):null }
+  const delta=k=>{
+    const v=values('rx',k)
+    return v.length>1 && v.every((x,i)=>i===0 || x>=v[i-1])?v.at(-1)-v[0]:null
+  }
+  const shown=values('rx','shown')
+  const capture=values('tx','capture')
+  const times=rows.map(r=>r.at)
+  return {
+    seconds:round((Math.max(...times)-Math.min(...times))/1000),
+    captureSamples:capture.length,noUpdateSamples:capture.filter(x=>x===0).length,
+    capturePeak:peak('tx','capture'),decodePeak:peak('rx','decode'),shownPeak:peak('rx','shown'),
+    shownSamples:shown.length,shownAtLeast100:shown.filter(v=>v>=100).length,
+    lost:delta('lost'),dropped:delta('dropped'),freezes:delta('freezes'),freezeMs:delta('freezeMs'),
+    retries:peak('tx','retries')
+  }
+}
 function summarize(rows) {
   const result=summary(rows)
   const start=Math.min(...rows.map(x=>x.at))+10000
@@ -26,6 +46,14 @@ function summarize(rows) {
   if (result.synthetic) result.issues.push('synthetic source')
   if (result.modes.length>1) result.issues.push('mode change')
   if (tx.some(x=>x.retries>0)) result.issues.push('display recovery')
+  if (tx.some(x=>x.capture===0)) result.issues.push('interval without source updates')
+  if (tx.some(x=>x.fpsLimit>0 && x.fps>x.fpsLimit+1)) result.issues.push('nominal fps exceeded')
+  if (tx.some(x=>x.width!==tx[0].width || x.height!==tx[0].height) ||
+      samples.some(x=>x.kind==='rx' && x.width && tx.length && (x.width!==tx[0].width || x.height!==tx[0].height)))
+    result.issues.push('resolution mismatch')
+  for (const k of ['cpu','ramMiB','gpu','vramMiB']) {
+    if (system.length && values(system,k).length < system.length*0.9) result.issues.push('incomplete '+k)
+  }
   return result
 }
 function read(file) {
@@ -42,7 +70,7 @@ if (require.main===module) {
       group=group.filter(x=>x.kind!=='system').concat(external.filter(x=>x.at>=first && x.at<=last))
         .sort((a,b)=>a.at-b.at)
     }
-    console.log(path.basename(file),'run',run,JSON.stringify(summarize(group)))
+    console.log(path.basename(file),'run',run,JSON.stringify({fullSession:session(group),window10to70:summarize(group)}))
   }
 }
-module.exports={summarize}
+module.exports={summarize,session}
