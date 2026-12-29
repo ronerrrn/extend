@@ -10,6 +10,8 @@ sealed class Panel : Form {
     [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(IntPtr hwnd, int flags);
     [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int show);
     readonly PictureBox qr = new PictureBox();
     readonly Label state, address, code, sender, viewer, system;
     readonly bool check;
@@ -52,6 +54,9 @@ sealed class Panel : Form {
     protected override void OnShown(EventArgs args) {
         base.OnShown(args);
         if (!WTSRegisterSessionNotification(Handle,0)) { Close(); return; }
+        // STARTF_USESHOWWINDOW may hide the first ShowWindow call of a piped console child.
+        if (!IsWindowVisible(Handle)) ShowWindow(Handle,1);
+        if (!IsWindowVisible(Handle)) { Close(); return; }
         Console.WriteLine("ready");
         if (check) { Close(); return; }
         var reader=new Thread(Read) { IsBackground=true };
