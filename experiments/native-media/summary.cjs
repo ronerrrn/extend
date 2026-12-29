@@ -17,6 +17,7 @@ function session(rows) {
   return {
     seconds:round((Math.max(...times)-Math.min(...times))/1000),
     captureSamples:capture.length,noUpdateSamples:capture.filter(x=>x===0).length,
+    fpsRequested:peak('tx','fpsRequested'),avcLevel:peak('tx','avcLevel'),fpsLimit:peak('tx','fpsLimit'),
     capturePeak:peak('tx','capture'),decodePeak:peak('rx','decode'),shownPeak:peak('rx','shown'),
     shownSamples:shown.length,shownAtLeast100:shown.filter(v=>v>=100).length,
     lost:delta('lost'),dropped:delta('dropped'),freezes:delta('freezes'),freezeMs:delta('freezeMs'),
@@ -43,6 +44,7 @@ function summarize(rows,offset=10) {
   result.issues=[]
   for (const k of ['tx','rx','system']) if (!(result[k+'Seconds']>=57) || result[k+'MaxGapMs']>5000)
     result.issues.push('incomplete '+k)
+  if (tx.some(x=>x.fpsRequested>x.fpsLimit)) result.issues.push('requested fps limited by AVC level')
   if (result.synthetic) result.issues.push('synthetic source')
   if (result.modes.length>1) result.issues.push('mode change')
   if (tx.some(x=>x.retries>0)) result.issues.push('display recovery')

@@ -116,7 +116,7 @@ function nativeServer(nic, {synthetic=false, fps=60, status=()=>{}, sample=()=>{
         case 'O': return server.fromSender('offer',id,payload)
         case 'C': return server.fromSender('connected',id)
         case 'R': return info('recovery',Number(payload))
-        case 'T': return sample('tx',JSON.parse(payload))
+        case 'T': return sample('tx',{...JSON.parse(payload),fpsRequested:fps,avcLevel:session.level})
         default: throw Error('unknown message')
       }
     })
@@ -133,7 +133,8 @@ function nativeServer(nic, {synthetic=false, fps=60, status=()=>{}, sample=()=>{
       if (type === 'metrics') return sample('rx',data)
       if (type !== 'answer') return
       const {pt,level,delay} = negotiate(sdp,fps)
-      info('H264', {pt,level,delay})
+      active.level=level
+      info('H264', {pt,level,delay,fpsRequested:fps})
       active.proc.stdin.write(packet(Buffer.concat([Buffer.from([pt,level,delay?1:2]),Buffer.from(sdp)])))
     } catch { info('negotiation failed'); server.fromSender('fail',id) }
   }

@@ -49,7 +49,10 @@ function status(s) {
   post('K',s.code.match(/.{4}/g).join(' '))
 }
 function display(kind,d) {
-  if (kind==='tx') post('T',d.width+'×'+d.height+'   ·   '+fmt(d.fps)+' FPS   ·   NVENC '+fmt(d.encodeMs)+' мс')
+  if (kind==='tx') {
+    const cap=d.fpsRequested===d.fpsLimit ? d.fpsLimit : d.fpsRequested+'→'+d.fpsLimit
+    post('T',d.width+'×'+d.height+' · '+fmt(d.fps)+' FPS · лимит '+cap+' · L'+fmt(d.avcLevel/10))
+  }
   if (kind==='rx') post('V','Вывод '+fmt(d.shown)+' FPS   ·   Буфер '+fmt(d.bufferMs)+' мс   ·   Фризы '+(d.freezes??'—'))
   if (kind==='system') post('M','CPU '+fmt(d.cpu)+'%   GPU '+fmt(d.gpu)+'%   RAM '+fmt(d.ramMiB)+'   VRAM '+fmt(d.vramMiB)+' МиБ')
 }

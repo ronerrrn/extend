@@ -24,7 +24,7 @@ test('real native offer after authenticated join and resume, revoked key never s
   const [nic]=await interfaces()
   if (!nic) return t.skip('No physical LAN interface')
   const closed=[]
-  const host=nativeServer(nic,{synthetic:true,info:(kind,data)=>{if (kind==='workerClosed') closed.push(data)}})
+  const host=nativeServer(nic,{synthetic:true,fps:120,info:(kind,data)=>{if (kind==='workerClosed') closed.push(data)}})
   const {server}=host
   const open=()=>{ const ws=new Socket();server.connect(ws,nic.address);return ws }
   let secret=server.pair.code
@@ -41,7 +41,7 @@ test('real native offer after authenticated join and resume, revoked key never s
       assert.ok(offer && host.pid)
       const {sdp}=offer
       assert.ok(mac(secret,'offer:'+ws.id+':'+sdp)===offer.signature)
-      for (const profile of ['42001f','4d001f','640032','42e01f'])
+      for (const profile of ['42001f','4d001f','640032','42e01f','420033','4d0033','640033','42e033'])
         assert.ok(sdp.includes('profile-level-id='+profile))
       assert.ok(sdp.includes('a=sendonly') && sdp.includes('UDP/TLS/RTP/SAVPF'))
       const candidates=sdp.split('\r\n').filter(l=>l.startsWith('a=candidate:'))

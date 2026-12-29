@@ -1,7 +1,20 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const {clean}=require('./record.cjs')
-const {summarize}=require('./summary.cjs')
+const {summarize,session:full}=require('./summary.cjs')
+test('requested rate, negotiated level and sender cap are distinct from measured fps',()=>{
+  const tx=clean('tx',{fpsRequested:120,avcLevel:42,fpsLimit:120,fps:88,sdp:'invalid'})
+  const rows=[{kind:'tx',at:0,...tx}]
+  assert.equal(full(rows).fpsRequested,120)
+  assert.equal(full(rows).avcLevel,42)
+  assert.equal(full(rows).fpsLimit,120)
+  assert.equal(summarize(rows,0).fps,88)
+  assert.ok(!summarize(rows,0).issues.includes('requested fps limited by AVC level'))
+  rows[0].fpsLimit=60
+  rows[0].avcLevel=32
+  assert.ok(summarize(rows,0).issues.includes('requested fps limited by AVC level'))
+  assert.equal(full([]).avcLevel,null)
+})
 test('allowlisted numbers only, no raw IPC data in a recording',()=>{
   assert.deepEqual(clean('tx',{sdp:'invalid',fps:60,acquireMs:4.3319,submitMs:Infinity,renderGaps:44}),
     {fps:60,acquireMs:4.332,encoder:'NVENC',codec:'H264',hw:1})
