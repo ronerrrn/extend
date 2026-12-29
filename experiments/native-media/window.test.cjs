@@ -43,7 +43,7 @@ for (const end of ['stop','parent disconnect']) {
     await fs.copyFile(path.join(__dirname,'../../app/display-state.js'),path.join(root,'app/display-state.js'))
     const proc=spawn(process.execPath,[path.join(__dirname,'windows/session-fixture.cjs'),
       '--window','--desktop','--size=720','--fps=30','--mbps=5','--follow-phone','--ip=192.0.2.1'],
-      {cwd:root,windowsHide:true,stdio:['pipe','pipe','ignore']})
+      {cwd:root,env:{...process.env,APPDATA:root},windowsHide:true,stdio:['pipe','pipe','ignore']})
     const done=new Promise(resolve=>proc.once('close',resolve))
     t.after(async()=>{
       if(proc.exitCode===null) proc.kill()
@@ -70,7 +70,7 @@ for (const end of ['stop','parent disconnect']) {
     assert.equal(await done,0)
     assert.equal(invites,2)
     assert.ok(turned)
-    const files=await fs.readdir(path.join(root,'.cache/native-session'))
+    const files=await fs.readdir(path.join(root,'Extend'))
     assert.deepEqual(files,['placement.json'])
   })
 }

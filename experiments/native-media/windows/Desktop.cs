@@ -17,8 +17,8 @@ using System.Windows.Threading;
 using Map = System.Collections.Generic.Dictionary<string,object>;
 using Path = System.IO.Path;
 
-[assembly: AssemblyTitle("Extend Native")]
-[assembly: AssemblyProduct("Extend Native")]
+[assembly: AssemblyTitle("Extend")]
+[assembly: AssemblyProduct("Extend")]
 [assembly: AssemblyVersion("0.4.0.0")]
 
 sealed class Desktop {
@@ -37,6 +37,7 @@ sealed class Desktop {
     readonly ComboBox resolution,fps,quality,network;
     readonly Button start,rotate;
     Backend child;
+    bool useCompatibility;
     IntPtr hwnd;
     bool available,probing,started,stopping,closing,live,vertical,failed;
     int width,height,hz;
@@ -84,6 +85,11 @@ sealed class Desktop {
             else { rotate.IsEnabled=false; child.Command("rotate"); }
         });
         ButtonAction("Lite",()=>{resolution.SelectedIndex=vertical?5:2;fps.SelectedIndex=1;quality.SelectedIndex=0;});
+        ButtonAction("Compat",()=>{
+            if(child!=null)return;
+            useCompatibility=true;
+            win.Close();
+        });
         ButtonAction("Reset",Reset);
         ButtonAction("Revoke",Reset);
         ButtonAction("Settings",()=>{
@@ -163,6 +169,7 @@ sealed class Desktop {
         bool idle=child==null;
         foreach(var c in new Control[]{resolution,fps,quality,network,Get<Button>("Lite"),Get<Button>("Refresh"),
                                        Get<CheckBox>("Follow"),Get<CheckBox>("Record")}) c.IsEnabled=idle;
+        Get<Button>("Compat").IsEnabled=idle && File.Exists(CompatibilityPath);
         start.IsEnabled=idle ? available && network.SelectedIndex>=0 : !probing && !stopping;
         rotate.IsEnabled=idle || (started && !stopping);
         Text("Action",stopping?"Остановка…":probing?"Проверка…":idle?"Запустить":started?"Остановить":"Отменить");
@@ -279,7 +286,7 @@ sealed class Desktop {
                 rotate.IsEnabled=true;
                 break;
             case "recording":
-                Text("File","Запись в runtime\\.cache\\native-session\\"+(string)value);
+                Text("File","Запись в %APPDATA%\\Extend\\"+(string)value);
                 break;
             case "error": failed=true;Notice((string)value);break;
             case "warning": Notice((string)value);break;
@@ -350,15 +357,52 @@ sealed class Desktop {
         using(var stream=File.Create(path))png.Save(stream);
     }
     void QuitTest(int result) {Environment.ExitCode=result;win.Dispatcher.BeginInvoke(new Action(win.Close));}
+    static readonly string Root=AppDomain.CurrentDomain.BaseDirectory;
+    static readonly string CompatibilityPath=Path.Combine(Root,"Extend-Compatibility.exe");
+
+    static bool EncoderReady() {
+        var config=new ProcessStartInfo(Path.Combine(Root,@"runtime\build\native\Release\extend-media.exe"),"--check-encoder") {
+            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Root
+        };
+        try {
+            using(var probe=Process.Start(config)) {
+                if(probe.WaitForExit(6000))return probe.ExitCode==0;
+                probe.Kill();
+            }
+        } catch(System.ComponentModel.Win32Exception) {}
+          catch(InvalidOperationException) {}
+        return false;
+    }
+
+    static int Compatibility(bool software) {
+        if(!File.Exists(CompatibilityPath)) {
+            MessageBox.Show("Нет компонента совместимости. Переустановите Extend.","Extend");
+            return 1;
+        }
+        var config=new ProcessStartInfo(CompatibilityPath,software?"--software":"") {
+            WorkingDirectory=Root,UseShellExecute=false
+        };
+        config.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
+        config.EnvironmentVariables.Remove("NODE_OPTIONS");
+        config.EnvironmentVariables.Remove("NODE_PATH");
+        using(var compat=Process.Start(config)) {
+            compat.WaitForExit();
+            return compat.ExitCode;
+        }
+    }
+
     [STAThread] static int Main(string[] args) {
         bool test=args.Length>0 && args[0]=="--check";
         try {
             bool first;
-            using(var mutex=new Mutex(true,@"Local\ExtendNativeAlphaPanel",out first)) {
+            using(var mutex=new Mutex(true,@"Local\ExtendDesktop",out first)) {
                 if(!first){
-                    if(!test)MessageBox.Show("Уже открыто окно нативного Extend.","Extend");
+                    if(!test)MessageBox.Show("Окно Extend уже открыто.","Extend");
                     return 2;
                 }
+                bool software=Array.IndexOf(args,"--software")>=0;
+                if(!test && (software || Array.IndexOf(args,"--compat")>=0 || !EncoderReady()))
+                    return Compatibility(software);
                 var app=new Application();
                 var desktop=new Desktop(test,test && args.Length==2?args[1]:null);
                 if(test) {
@@ -368,6 +412,7 @@ sealed class Desktop {
                     desktop.win.Left=-10000;desktop.win.Top=-10000;
                 }
                 app.Run(desktop.win);
+                if(desktop.useCompatibility)return Compatibility(false);
                 return Environment.ExitCode;
             }
         } catch(Exception e) {

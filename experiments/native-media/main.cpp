@@ -161,6 +161,22 @@ int main(int argc, char** argv) try {
     if (argc != 2) return 2;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::string_view command(argv[1]);
+    if (command == "--check-encoder") {
+        // Exercise the same texture registration and bitstream path without touching any display.
+        auto cards = media::adapters();
+        if (cards.empty()) return 5;
+        media::Device d(cards.front().Get());
+        media::Converter c(d,1280,720,0);
+        media::Pattern pattern(d,c);
+        media::Encoder encoder(d,c,media::Profile::baseline,30,5000000);
+        pattern.draw(0);
+        c.convert();
+        bool ready = false;
+        encoder.encode(0,true,[&](std::span<const uint8_t> bytes, bool idr) {
+            ready = idr && !bytes.empty();
+        });
+        return ready ? 0 : 5;
+    }
     if (command == "--check-display") {
         media::Identity id;
         auto src = media::findSource(id);
