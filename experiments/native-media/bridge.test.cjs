@@ -1,6 +1,12 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { negotiate, packet, parser } = require('./bridge.cjs')
+const { negotiate, packet, parser, sourceArg } = require('./bridge.cjs')
+test('portrait reaches the pattern worker and never changes the source type',()=>{
+  assert.equal(sourceArg(true,true),'--pattern-portrait')
+  assert.equal(sourceArg(true,false),'--pattern')
+  assert.equal(sourceArg(false,true),'--desktop')
+  assert.equal(sourceArg(false,false),'--desktop')
+})
 
 const answer = 'm=video 9 UDP/TLS/RTP/SAVPF 102 97\r\na=recvonly\r\n' +
   'a=rtpmap:102 H264/90000\r\na=fmtp:102 packetization-mode=1;profile-level-id=42e01f\r\n'

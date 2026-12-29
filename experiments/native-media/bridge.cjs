@@ -67,7 +67,12 @@ function parser(onMessage) {
   }
 }
 
-function nativeServer(nic, {synthetic=false, fps=60, status=()=>{}, sample=()=>{}, info=()=>{}}={}) {
+function sourceArg(synthetic,portrait) {
+  if (!synthetic) return '--desktop' // The display helper sets the actual Windows mode.
+  return portrait?'--pattern-portrait':'--pattern'
+}
+
+function nativeServer(nic, {synthetic=false, portrait=false, fps=60, status=()=>{}, sample=()=>{}, info=()=>{}}={}) {
   let active
   const children = new Set()
   const server = new LocalServer(nic, signal, status)
@@ -83,7 +88,7 @@ function nativeServer(nic, {synthetic=false, fps=60, status=()=>{}, sample=()=>{
   function launch(id) {
     stop()
     if (children.size >= 3) throw Error('worker limit')
-    const proc = spawn(exe, [synthetic?'--pattern':'--desktop'], {windowsHide:true,stdio:['pipe','pipe','ignore']})
+    const proc = spawn(exe, [sourceArg(synthetic,portrait)], {windowsHide:true,stdio:['pipe','pipe','ignore']})
     const session = active = {id,proc}
     session.done = new Promise(resolve=>proc.once('close',code=>{
       clearTimeout(session.timer)
@@ -147,4 +152,4 @@ function nativeServer(nic, {synthetic=false, fps=60, status=()=>{}, sample=()=>{
     }
   }
 }
-module.exports = {interfaces,negotiate,parser,packet,nativeServer}
+module.exports = {sourceArg,interfaces,negotiate,parser,packet,nativeServer}

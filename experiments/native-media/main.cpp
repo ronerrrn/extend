@@ -72,11 +72,11 @@ struct Stream {
         last = frame;
         cadence.consumed(frame);
     }
-    void pattern() {
+    void pattern(bool portrait) {
         auto cards = adapters();
         if (cards.empty()) throw std::runtime_error("gpu");
         Device d(cards.front().Get());
-        Converter c(d,1920,1080,0,mode.limit720);
+        Converter c(d,portrait ? 1080 : 1920,portrait ? 1920 : 1080,0,mode.limit720);
         Pattern test(d,c);
         Encoder encoder(d,c,mode.profile,mode.fps,12000000);
         for (unsigned i = 0; pipe.alive() && peer.connected(); ++i) {
@@ -129,7 +129,7 @@ struct Stream {
     }
 };
 
-int serve(bool synthetic) {
+int serve(bool synthetic, bool portrait) {
     Pipe pipe;
     auto request = pipe.read();
     const UINT requested = static_cast<uint8_t>(request[0]);
@@ -149,7 +149,7 @@ int serve(bool synthetic) {
     auto mode = negotiate(peer,pipe,requested);
     pipe.send("C");
     Stream stream{pipe,peer,mode};
-    if (synthetic) stream.pattern();
+    if (synthetic) stream.pattern(portrait);
     else stream.desktop();
     return 0;
 }
@@ -169,7 +169,9 @@ int main(int argc, char** argv) try {
         for (const auto& ip : media::hardwareIps()) std::cout << ip << '\n';
         return 0;
     }
-    if (command == "--desktop" || command == "--pattern") return media::serve(command == "--pattern");
+    if (command == "--desktop") return media::serve(false,false);
+    if (command == "--pattern" || command == "--pattern-portrait")
+        return media::serve(true,command == "--pattern-portrait");
     return 2;
 } catch (media::Lost e) {
     std::cerr << "Display unavailable " << std::hex << e.code << '\n'; return 4;

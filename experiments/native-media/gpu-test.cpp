@@ -7,8 +7,13 @@ int main() try {
     auto cards = adapters();
     if (cards.empty()) return 77;
     Device device(cards.front().Get());
-    for (UINT turn = 0; turn < 4; ++turn) {
-        Converter c(device, turn % 2 ? 1080 : 1920, turn % 2 ? 1920 : 1080, turn);
+    for (UINT scenario = 0; scenario < 7; ++scenario) {
+        const UINT turn = scenario < 4 ? scenario : scenario == 6 ? 1 : 0;
+        const bool portrait = turn % 2 || scenario >= 4;
+        const bool scale = scenario >= 5;
+        Converter c(device, portrait ? 1080 : 1920, portrait ? 1920 : 1080, turn, scale);
+        if (portrait && (c.width != (scale ? 720u : 1080u) || c.height != (scale ? 1280u : 1920u)))
+            throw std::runtime_error("portrait dimensions");
         Pattern(device,c).draw(1);
         c.convert();
         D3D11_TEXTURE2D_DESC desc{};

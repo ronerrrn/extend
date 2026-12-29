@@ -24,7 +24,7 @@ test('real native offer after authenticated join and resume, revoked key never s
   const [nic]=await interfaces()
   if (!nic) return t.skip('No physical LAN interface')
   const closed=[]
-  const host=nativeServer(nic,{synthetic:true,fps:120,info:(kind,data)=>{if (kind==='workerClosed') closed.push(data)}})
+  const host=nativeServer(nic,{synthetic:true,portrait:true,fps:120,info:(kind,data)=>{if (kind==='workerClosed') closed.push(data)}})
   const {server}=host
   const open=()=>{ const ws=new Socket();server.connect(ws,nic.address);return ws }
   let secret=server.pair.code

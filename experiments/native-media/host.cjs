@@ -15,7 +15,8 @@ const args=process.argv.slice(2)
 const option=key=>args.find(a=>a.startsWith('--'+key+'='))?.slice(key.length+3)
 const synthetic=args.includes('--pattern')
 const check=args.includes('--check')
-const size=args.includes('--portrait')?{width:1080,height:1920}:{width:1920,height:1080}
+const portrait=args.includes('--portrait')
+const size=portrait?{width:1080,height:1920}:{width:1920,height:1080}
 const fmt=n=>Number.isFinite(n)?n.toFixed(1):'—'
 async function devices(...parameters) {
   const {stdout}=await promisify(execFile)(path.join(root,'build/display.exe'),parameters.map(String),
@@ -105,7 +106,7 @@ async function run() {
   if (![60,120].includes(fps)) throw Error('fps')
   rec=record(dir,option('record'),display,()=>console.warn('Диагностика неполна'))
   if (rec.file) console.log(rec.file)
-  host=nativeServer(nic,{synthetic,fps,status,sample:rec.sample,info:(kind,data)=>{
+  host=nativeServer(nic,{synthetic,portrait,fps,status,sample:rec.sample,info:(kind,data)=>{
     if (kind==='recovery') post('T','Восстановление дисплея…')
     console.log(kind,data??'')
   }})
