@@ -18,7 +18,7 @@ function clean(kind,input) {
   return values
 }
 
-function record(dir,label,display,warn) {
+function record(dir,label,display,warn,rootPid=process.pid) {
   if (label && !/^[a-zA-Z0-9_-]{1,40}$/.test(label)) throw Error('label')
   const file=label && path.join(dir,label+'-'+Date.now()+'.jsonl')
   let pending=Promise.resolve(), count=0, queued=0, failed=false, run=0, connected=false
@@ -37,7 +37,7 @@ function record(dir,label,display,warn) {
     }).catch(fail).finally(()=>{queued--})
   }
   const proc=spawn(path.resolve(__dirname,'../../build/native/Release/media-resources.exe'),
-    [String(process.pid),'28800'],{stdio:['ignore','pipe','ignore'],windowsHide:true})
+    [String(rootPid),'28800'],{stdio:['ignore','pipe','ignore'],windowsHide:true})
   const lines=createInterface({input:proc.stdout})
   let stopped=false
   proc.on('error',warn)

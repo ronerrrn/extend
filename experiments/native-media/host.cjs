@@ -15,6 +15,11 @@ const args=process.argv.slice(2)
 const option=key=>args.find(a=>a.startsWith('--'+key+'='))?.slice(key.length+3)
 const synthetic=args.includes('--pattern')
 const check=args.includes('--check')
+const windowed=args.includes('--window')
+const {windowChannel,measurePing}=require('./window.cjs')
+let channel,stopPing
+const warn=message=>channel?channel.send('warning',message):console.warn(message)
+const fault=message=>channel?channel.send('error',message):console.error(message)
 const portrait=args.includes('--portrait')
 const {dimensions,rotateDesktop}=require('./orientation.cjs')
 let size
@@ -40,7 +45,13 @@ function post(type,value) {
   if (!stopping && panel?.stdin.writable) panel.stdin.write(type+value+'\n')
 }
 function status(s) {
+  stopPing?.()
+  if (stopping) return
   rec.setConnected(s.state==='connected')
+  if (channel) {
+    channel.send('status',{state:s.state,ip:s.ip,until:s.until})
+    if (s.state==='connected') stopPing=measurePing(host.server.peer.ws,ms=>channel.send('ping',ms))
+  }
   const labels={waiting:'Сканируйте QR-код',joining:'Согласование WebRTC',
     connected:synthetic?'Тестовая картинка':'Виртуальный экран',reconnecting:'Ожидание возврата'}
   post('S',labels[s.state])
@@ -48,11 +59,14 @@ function status(s) {
   const image=qrcode(0,'M')
   image.addData(s.url+'/#'+s.code)
   image.make()
-  post('Q',image.createDataURL(7,28).split(',')[1])
+  const qr=image.createDataURL(7,28).split(',')[1]
+  if (channel) return channel.send('invite',{qr,url:s.url,code:s.code.match(/.{4}/g).join(' ')})
+  post('Q',qr)
   post('A',s.url)
   post('K',s.code.match(/.{4}/g).join(' '))
 }
 function display(kind,d) {
+  if (channel) return channel.send(kind,d)
   if (kind==='tx') {
     const cap=d.fpsRequested===d.fpsLimit ? d.fpsLimit : d.fpsRequested+'→'+d.fpsLimit
     post('T',d.width+'×'+d.height+' · '+fmt(d.fps)+' FPS · лимит '+cap+' · L'+fmt(d.avcLevel/10))
@@ -73,14 +87,20 @@ function toggleDesktop(requested=!verticalMode,peer) {
   }).then(vertical=>{
     verticalMode=vertical
     post('O',vertical?'portrait':'landscape')
+    if (channel) return channel.send('orientation',vertical)
     console.log(vertical?'MttVDD portrait':'MttVDD landscape')
   }).catch(()=>{
     if (stopping || stale()) return
-    console.error('Не удалось повернуть MttVDD. Проверьте конфигурацию экранов.')
+    fault('Не удалось повернуть MttVDD. Проверьте конфигурацию экранов.')
     process.exitCode=1
     stop()
   }).finally(()=>{rotating=undefined})
   return true
+}
+function control(line) {
+  if (line==='stop') stop()
+  if (line==='rotate') toggleDesktop()
+  if (line==='reset' && !stopping) host?.server.reset()
 }
 async function openPanel() {
   panel=spawn(bin('media-panel'),check?['--check']:[],{stdio:['pipe','pipe','ignore'],windowsHide:true})
@@ -92,13 +112,25 @@ async function openPanel() {
     panel.stdin.on('error',closed)
     createInterface({input:panel.stdout}).on('line',line=>{
       if (line==='ready') {clearTimeout(timer);resolve()}
-      if (line==='stop') stop()
-      if (line==='rotate') toggleDesktop()
-      if (line==='reset' && !stopping) host?.server.reset()
+      control(line)
     })
   })
 }
 async function run() {
+  if (windowed) {
+    channel=windowChannel(stop,control)
+    await channel.opened
+    ensureLive()
+    if (args.includes('--probe')) {
+      const [cards,list,recovery]=await Promise.all([interfaces(),devices(),
+        fs.access(path.join(dir,'display-recovery.json')).then(()=>true,()=>false)])
+      const vdd=list.filter(d=>d.vdd)
+      channel.send('probe',{ips:cards.map(c=>c.address),available:vdd.length===1 && !vdd[0].primary,
+        active:vdd.some(d=>d.active),recovery})
+      return
+    }
+    if (check || !args.includes('--desktop')) throw Error('window mode')
+  }
   if (args.includes('--list')) {
     for (const nic of await interfaces()) console.log(nic.address)
     return
@@ -117,7 +149,7 @@ async function run() {
   size=dimensions(portrait,short)
   await fs.mkdir(dir,{recursive:true})
   stage='окно и уведомления о блокировке Windows'
-  await openPanel()
+  if (!channel) await openPanel()
   if (check) { console.log('Panel ready'); return }
   ensureLive()
   stage='физический адаптер, при нескольких укажите --ip=...'
@@ -131,16 +163,27 @@ async function run() {
     if ((await devices()).some(d=>d.vdd && d.active)) throw Error()
     ensureLive()
     stage='включение MttVDD'
-    await screens.attach(size)
+    const attached=await screens.attach(size)
+    if (channel) {
+      const {width,height,hz}=attached.find(d=>d.vdd)
+      channel.send('screen',{width,height,hz})
+    }
     ensureLive()
     stage='поиск отдельного DXGI-выхода MttVDD на NVIDIA'
     await promisify(execFile)(bin('extend-media'),['--check-display'],{windowsHide:true,timeout:5000})
     ensureLive()
   }
   stage='локальный сервер или запись'
-  rec=record(dir,option('record'),display,()=>console.warn('Диагностика неполна'))
-  if (rec.file) console.log(rec.file)
+  rec=record(dir,option('record'),display,()=>warn('Диагностика неполна'),windowed?process.ppid:process.pid)
+  if (rec.file) channel?channel.send('recording',path.basename(rec.file)):console.log(rec.file)
   host=nativeServer(nic,{synthetic,portrait,follow:follow?toggleDesktop:undefined,fps,mbps,status,sample:rec.sample,info:(kind,data)=>{
+    if (channel) {
+      if (kind==='recovery') warn('Восстановление дисплея…')
+      if (kind==='negotiation failed') warn('Клиент не согласовал параметры видео.')
+      if (kind==='workerClosed' && data?.code && !stopping)
+        warn(data.code===5?'Ошибка NVENC. Проверьте драйвер NVIDIA.':'Передача прервана. Ожидаем повторное подключение.')
+      return
+    }
     if (kind==='recovery') post('T','Восстановление дисплея…')
     console.log(kind,data??'')
   }})
@@ -153,11 +196,11 @@ process.on('SIGINT',stop)
 process.on('SIGTERM',stop)
 run().catch(e=>{
   if (!stopping || stage.startsWith('окно')) {
-    console.error('Ошибка запуска — '+stage)
-    if (e.stderr?.includes('SetDisplayConfig: 5')) console.error('Windows отказала в изменении конфигурации дисплея.')
+    fault(e.code==='EADDRINUSE'?'Порт 8787 уже занят. Закройте другой экземпляр Extend.':'Ошибка запуска — '+stage)
+    if (e.stderr?.includes('SetDisplayConfig: 5')) fault('Windows отказала в изменении конфигурации дисплея.')
     const rc=e.stderr?.match(/ChangeDisplaySettingsEx returned (-?\d+)/)
-    if (rc) console.error('Windows отклонила режим '+size.width+'×'+size.height+' (код '+rc[1]+').')
-    if (e.stderr?.includes('Windows did not apply display mode')) console.error('Windows не применила запрошенное разрешение.')
+    if (rc) fault('Windows отклонила режим '+size.width+'×'+size.height+' (код '+rc[1]+').')
+    if (e.stderr?.includes('Windows did not apply display mode')) fault('Windows не применила запрошенное разрешение.')
     process.exitCode=1
   }
 }).finally(async()=>{
@@ -166,9 +209,10 @@ run().catch(e=>{
   const closing=host?.close()
   await rotating
   try { await screens.restore() } catch {
-    console.error('Проверьте положение MttVDD в настройках Windows. Журнал сохранён.')
+    fault('Проверьте положение MttVDD в настройках Windows. Журнал сохранён.')
     process.exitCode=1
   }
   await rec?.close()
   await closing
+  channel?.close()
 })
