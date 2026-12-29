@@ -102,6 +102,35 @@
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="11"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical" Margin="2,1">
+              <Track.DecreaseRepeatButton>
+                <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0"/>
+              </Track.DecreaseRepeatButton>
+              <Track.Thumb>
+                <Thumb>
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                      <Border x:Name="Grip" CornerRadius="4" Background="#464646"/>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="#787878"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+              <Track.IncreaseRepeatButton>
+                <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0"/>
+              </Track.IncreaseRepeatButton>
+            </Track>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
   <ScrollViewer x:Name="Page" Background="#101010" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel MaxWidth="1040" Margin="36,0,36,11">
@@ -132,7 +161,7 @@
             <Ellipse x:Name="Dot" Width="8" Height="8" Stroke="#999999" Margin="1,0,9,0"/>
             <TextBlock x:Name="Display" Style="{StaticResource Hint}" Text="Проверка дисплея…"/>
           </StackPanel>
-          <TextBlock x:Name="Title" Grid.Row="1" Text="Второй экран" FontSize="38" FontWeight="SemiBold" Margin="0,5,0,4"/>
+          <TextBlock x:Name="Title" Grid.Row="1" Text="Второй экран" TextWrapping="Wrap" FontSize="38" FontWeight="SemiBold" Margin="0,5,0,4"/>
           <TextBlock x:Name="Detail" Grid.Row="2" TextWrapping="Wrap" Foreground="#ADADAD" Text="Подключите телефон к той же сети, что и ПК."/>
           <Viewbox Grid.Row="3" MaxHeight="130" MaxWidth="350" Margin="0,14,0,18">
             <Canvas Width="360" Height="134">
@@ -181,7 +210,7 @@
             <StackPanel x:Name="Peer" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
               <Viewbox Width="38" Height="56"><Path Stroke="#CFCFCF" StrokeThickness="2" Data="M16 3 H32 Q37 3 37 8 V40 Q37 45 32 45 H16 Q11 45 11 40 V8 Q11 3 16 3 M20 39 H28 M17 23 L22 28 32 17"/></Viewbox>
               <TextBlock x:Name="Phone" TextAlignment="Center" FontSize="18" FontWeight="SemiBold" Margin="0,18,0,6"/>
-              <TextBlock x:Name="Address" TextAlignment="Center" Foreground="#AAAAAA"/>
+              <TextBlock x:Name="Address" LineHeight="24" TextAlignment="Center" Foreground="#AAAAAA"/>
               <Button x:Name="Revoke" Margin="0,15,0,0" Content="Сменить устройство"/>
             </StackPanel>
           </Grid>

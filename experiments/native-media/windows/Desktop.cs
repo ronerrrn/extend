@@ -42,6 +42,7 @@ sealed class Desktop {
     int width,height,hz;
     long until;
     DateTime lastRx,lastPing;
+    string addressLabel="";
     const string Instructions="Подключите телефон к той же сети, что и ПК.";
     static readonly Brush white=new SolidColorBrush(Color.FromRgb(248,248,248));
     static readonly Brush charcoal=new SolidColorBrush(Color.FromRgb(32,32,32));
@@ -134,6 +135,7 @@ sealed class Desktop {
         }
         if(live && lastRx!=DateTime.MinValue && (now-lastRx).TotalSeconds>6.5) {
             metrics.Update("rx",new Map());lastRx=DateTime.MinValue;
+            Text("Address",addressLabel);
         }
         if(live && (now-lastPing).TotalSeconds>7) {Text("Rtt","—");metrics.Set("rtt","—");}
     }
@@ -217,7 +219,7 @@ sealed class Desktop {
         bool scan=probing;
         child=null;probing=false;
         if(closing) {win.Close();return;}
-        if(!scan || code!=0)Home();
+        if(!scan || code!=0 || stopping)Home();
         if(code!=0 && !failed) Notice("Не удалось запустить компоненты Extend. Проверьте папку runtime и драйверы.");
         Controls();
         if(scan && check) {
@@ -256,7 +258,8 @@ sealed class Desktop {
                 if(waiting || live)Notice("");
                 Show("Idle",false);Show("Peer",!waiting);
                 Text("Phone",live?"Телефон подключён":state=="joining"?"Подключение…":"Переподключение…");
-                Text("Address",row.ContainsKey("ip")?(string)row["ip"]:"Ждём устройство");
+                addressLabel=row.ContainsKey("ip")?(string)row["ip"]:"Ждём устройство";
+                Text("Address",addressLabel);
                 Text("Title",waiting?"Сканируйте QR-код":live?"Экран подключён":"Второй экран");
                 Text("Detail",waiting?"Или откройте адрес в браузере телефона и введите код.":live?"Перетащите окно на второй монитор.":"Откройте Extend на телефоне.");
                 if(waiting) until=Convert.ToInt64(row["until"]);
@@ -271,6 +274,7 @@ sealed class Desktop {
                 Show("Invite",true);Tick();
                 break;
             case "orientation":
+                resolution.SelectedIndex=resolution.SelectedIndex%3+((bool)value?3:0);
                 Portrait((bool)value);
                 rotate.IsEnabled=true;
                 break;
@@ -294,7 +298,7 @@ sealed class Desktop {
                 if(!live)break;
                 lastRx=DateTime.UtcNow;
                 metrics.Update(type,row);
-                Text("Address",Metrics.Size(row)+"   ·   "+Metrics.N(row,"shown"," FPS"));
+                Text("Address",addressLabel+"\n"+Metrics.Size(row)+"   ·   "+Metrics.N(row,"shown"," FPS"));
                 if(Metrics.Text(row,"hw")=="0" && row.ContainsKey("decodeMs") && Convert.ToDouble(row["decodeMs"])>100)
                     Notice("Программное декодирование занимает более 100 мс. Для следующего запуска попробуйте лёгкий режим.");
                 break;
@@ -323,11 +327,16 @@ sealed class Desktop {
         Receive("status",new Map{{"state","connected"}});
         if(Get<Image>("Qr").Source!=null || until!=0) throw new Exception();
         Receive("orientation",false);
-        if(width!=1280 || height!=720) throw new Exception();
+        if(width!=1280 || height!=720 || resolution.SelectedIndex!=2) throw new Exception();
         Receive("tx",new Map{{"fps",30},{"width",1280},{"height",720},{"fpsLimit",30}});
         Receive("rx",new Map{{"shown",30},{"width",1280},{"height",720}});
         Get<Button>("Diagnostics").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(!live || Get<StackPanel>("Details").Visibility!=Visibility.Visible) throw new Exception();
+        if(!String.IsNullOrEmpty(preview)) {
+            win.UpdateLayout();
+            Get<ScrollViewer>("Page").ScrollToBottom();
+            Render(Path.ChangeExtension(preview,"metrics.png"));
+        }
         Home();
         if(live || Get<TextBlock>("Rate").Text!="—") throw new Exception();
     }
