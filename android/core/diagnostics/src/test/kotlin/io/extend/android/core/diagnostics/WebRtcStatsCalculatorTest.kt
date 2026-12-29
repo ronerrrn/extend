@@ -8,6 +8,15 @@ import org.junit.Test
 
 class WebRtcStatsCalculatorTest {
     @Test
+    fun orientationDescribesViewerWindowAndRemainsOptional() {
+        val sample = WebRtcStatsCalculator().update(RawWebRtcStatsSample("a", 0.0, frameWidth = 1920, frameHeight = 1080))
+        fun feedback(portrait: Boolean?) = MinimalJson.parseObject(WebRtcStatsCalculator.toDesktopFeedbackJson(sample, portrait))
+        assertTrue("viewerPortrait" !in feedback(null))
+        assertEquals(1L, feedback(true)["viewerPortrait"])
+        assertEquals(0L, feedback(false)["viewerPortrait"])
+    }
+
+    @Test
     fun missingOutputIsNeverReplacedByDecodeFps() {
         val calc = WebRtcStatsCalculator()
         calc.update(RawWebRtcStatsSample("a", 0.0, framesDecoded = 0))

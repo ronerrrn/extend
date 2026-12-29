@@ -179,7 +179,10 @@ class ExtendSessionController(
         _sessionState.value = DisplaySessionState.Idle
     }
 
+    private var viewer: SurfaceViewRenderer? = null
+
     fun bindVideoRenderer(renderer: SurfaceViewRenderer, scalingMode: ScalingMode) {
+        viewer = renderer
         engine.bindRenderer(renderer, scalingMode)
     }
 
@@ -188,6 +191,7 @@ class ExtendSessionController(
     }
 
     fun unbindVideoRenderer(renderer: SurfaceViewRenderer) {
+        if (viewer === renderer) viewer = null
         engine.unbindRenderer(renderer)
     }
 
@@ -532,8 +536,12 @@ class ExtendSessionController(
                             scope.launch {
                                 if (sample != null && desktopDiagnosticsSubscribed && !inBackground && activeSession === session) {
                                     val snapshot = desktopStatsCalculator.update(sample)
+                                    // Read the activity window on the main thread. The fitted video can be letterboxed.
+                                    val window = viewer?.takeIf { it.isAttachedToWindow }?.rootView
+                                    val portrait = window?.takeIf { it.width > 0 && it.height > 0 && it.width != it.height }
+                                        ?.let { it.height > it.width }
                                     scope.launch(Dispatchers.IO) {
-                                        session.sendDesktopDiagnostics(WebRtcStatsCalculator.toDesktopFeedbackJson(snapshot))
+                                        session.sendDesktopDiagnostics(WebRtcStatsCalculator.toDesktopFeedbackJson(snapshot, portrait))
                                     }
                                 }
                             }

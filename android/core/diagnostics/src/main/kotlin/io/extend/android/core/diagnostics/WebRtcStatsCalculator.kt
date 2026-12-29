@@ -178,7 +178,7 @@ class WebRtcStatsCalculator {
         /**
          * Serializes a snapshot into the bounded JSON object accepted by Extend desktop's app/feedback.js.
          */
-        fun toDesktopFeedbackJson(snapshot: ReceiverDiagnosticsSnapshot): String {
+        fun toDesktopFeedbackJson(snapshot: ReceiverDiagnosticsSnapshot, portrait: Boolean? = null): String {
             val fields = ArrayList<Pair<String, Any?>>(14)
             snapshot.decodeFps?.let { fields.add("decode" to round2(it)) }
             snapshot.renderFps?.let { fields.add("shown" to round2(it)) }
@@ -204,6 +204,7 @@ class WebRtcStatsCalculator {
                 DecoderType.UNKNOWN -> Unit
             }
             snapshot.decoderImplementation?.let { fields.add("decoder" to it.take(128)) }
+            portrait?.let { fields.add("viewerPortrait" to if (it) 1 else 0) }
             return MinimalJson.writeObject(fields)
         }
 

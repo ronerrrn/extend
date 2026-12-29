@@ -246,7 +246,7 @@
       </Grid>
       <DockPanel Height="58">
         <Button x:Name="Rotate" DockPanel.Dock="Right" Content="В книжный" ToolTip="Повернуть виртуальный монитор"/>
-        <CheckBox x:Name="Follow" Content="Поворот с телефона" ToolTip="Для Extend Portrait Lab. Поворот после двух отчётов телефона."/>
+        <CheckBox x:Name="Follow" Content="Поворот с телефона" ToolTip="Для Extend на Android 0.4.0 и новее. Поворот после двух отчётов телефона."/>
         <CheckBox x:Name="Record" Content="Запись показателей" Margin="22,0" ToolTip="Сохранять локальную диагностику без изображения и данных сопряжения"/>
         <Button x:Name="Lite" Content="Лёгкий режим" HorizontalAlignment="Left" ToolTip="Выбрать 720p, 30 FPS, 5 Мбит/с"/>
       </DockPanel>
