@@ -29,3 +29,8 @@ test('a short peak or an idle interval cannot validate a sustained-rate run',()=
   assert.ok(summarize(rows).issues.includes('nominal fps exceeded'))
   assert.ok(summarize(rows).issues.includes('interval without source updates'))
 })
+test('a preselected measurement window excludes the setup and keeps wall clock indices',()=>{
+  const rows=Array.from({length:95},(_,i)=>({kind:'tx',at:i*1000,width:1920,height:1080,fps:i>=30 && i<90?60:1}))
+  assert.equal(summarize(rows,30).fps,60)
+  assert.ok(summarize(rows).fps<60)
+})

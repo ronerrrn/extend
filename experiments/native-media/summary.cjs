@@ -23,9 +23,9 @@ function session(rows) {
     retries:peak('tx','retries')
   }
 }
-function summarize(rows) {
-  const result=summary(rows)
-  const start=Math.min(...rows.map(x=>x.at))+10000
+function summarize(rows,offset=10) {
+  const result=summary(rows,offset*1000)
+  const start=Math.min(...rows.map(x=>x.at))+offset*1000
   const samples=rows.filter(x=>x.at>=start && x.at<start+60000)
   const tx=samples.filter(x=>x.kind==='tx')
   const system=samples.filter(x=>x.kind==='system')
@@ -60,7 +60,10 @@ function read(file) {
   return fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'').trim().split(/\r?\n/).map(x=>JSON.parse(x))
 }
 if (require.main===module) {
-  const [, , file, resources]=process.argv
+  const args=process.argv.slice(2)
+  const [file,resources]=args.filter(x=>!x.startsWith('--'))
+  const offset=Number(args.find(x=>x.startsWith('--start='))?.slice(8)??10)
+  if (!Number.isSafeInteger(offset) || offset<0) throw Error('Expected --start=SECONDS')
   const rows=read(file)
   const external=resources?read(resources):[]
   for (const run of new Set(rows.map(x=>x.run))) {
@@ -70,7 +73,7 @@ if (require.main===module) {
       group=group.filter(x=>x.kind!=='system').concat(external.filter(x=>x.at>=first && x.at<=last))
         .sort((a,b)=>a.at-b.at)
     }
-    console.log(path.basename(file),'run',run,JSON.stringify({fullSession:session(group),window10to70:summarize(group)}))
+    console.log(path.basename(file),'run',run,JSON.stringify({fullSession:session(group),startSeconds:offset,endSeconds:offset+60,window:summarize(group,offset)}))
   }
 }
 module.exports={summarize,session}
