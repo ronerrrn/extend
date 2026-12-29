@@ -1,5 +1,5 @@
 ﻿#ifndef MyAppVersion
-  #define MyAppVersion "0.3.1"
+  #define MyAppVersion "0.4.0"
 #endif
 
 [Setup]
@@ -59,7 +59,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "installvdd"; Description: "{cm:InstallVddTask}"; GroupDescription: "{cm:DriverGroup}"; Check: not IsVddInstalled
 
 [Files]
-Source: "..\dist\Extend\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\Extend\Extend"; Filename: "{app}\Extend.exe"; IconFilename: "{app}\Extend.ico"

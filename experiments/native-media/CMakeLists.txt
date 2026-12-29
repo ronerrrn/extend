@@ -1,0 +1,71 @@
+cmake_minimum_required(VERSION 3.24)
+project(ExtendMedia LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(MSVC)
+  add_compile_options(/W4 /permissive- /utf-8 /EHsc)
+endif()
+
+enable_testing()
+add_executable(media-tests tests.cpp)
+add_test(NAME contracts COMMAND media-tests)
+
+if(WIN32)
+  if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT MSVC)
+    message(FATAL_ERROR "Use MSVC x64")
+  endif()
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release")
+  set(sdk "${CMAKE_CURRENT_SOURCE_DIR}/../../.cache/media-sdk")
+  set(rtc "${sdk}/libdatachannel-v0.25.0-windows-x64")
+  if(NOT EXISTS "${sdk}/nvEncodeAPI.h" OR NOT EXISTS "${rtc}/bin/datachannel.dll")
+    message(FATAL_ERROR "Run node experiments/native-media/prepare.cjs first")
+  endif()
+  add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+  add_executable(extend-media main.cpp)
+  target_include_directories(extend-media SYSTEM PRIVATE "${sdk}" "${rtc}/include")
+  target_link_libraries(extend-media PRIVATE dxgi d3d11 iphlpapi ws2_32 psapi "${rtc}/lib/datachannel.lib")
+  add_custom_command(TARGET extend-media POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${rtc}/bin/datachannel.dll" "$<TARGET_FILE_DIR:extend-media>")
+  add_executable(gpu-test gpu-test.cpp)
+  target_link_libraries(gpu-test PRIVATE d3d11 dxgi)
+  add_test(NAME gpu-colors-and-rotation COMMAND gpu-test)
+  set_tests_properties(gpu-colors-and-rotation PROPERTIES SKIP_RETURN_CODE 77)
+  add_executable(nvenc-test nvenc-test.cpp)
+  target_include_directories(nvenc-test SYSTEM PRIVATE "${sdk}")
+  target_link_libraries(nvenc-test PRIVATE d3d11 dxgi)
+  add_test(NAME nvenc-annex-b COMMAND nvenc-test)
+  set_tests_properties(nvenc-annex-b PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+  add_executable(media-resources resources.cpp)
+  target_link_libraries(media-resources PRIVATE psapi)
+  set(csc "$ENV{SystemRoot}/Microsoft.NET/Framework64/v4.0.30319/csc.exe")
+  file(TO_NATIVE_PATH "${CMAKE_BINARY_DIR}/Release/media-panel.exe" panel_binary)
+  file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/Panel.cs" panel_source)
+  add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/Release/media-panel.exe"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/Release"
+    COMMAND "${csc}" /nologo /target:exe /platform:x64 /optimize+ /codepage:65001
+      /r:System.Drawing.dll /r:System.Windows.Forms.dll
+      "/out:${panel_binary}" "${panel_source}"
+    DEPENDS Panel.cs VERBATIM)
+  add_custom_target(media-panel ALL DEPENDS "${CMAKE_BINARY_DIR}/Release/media-panel.exe")
+  set(fx "$ENV{SystemRoot}/Microsoft.NET/Framework64/v4.0.30319")
+  set(window_dir "${CMAKE_CURRENT_SOURCE_DIR}/windows")
+  set(window_binary "${CMAKE_BINARY_DIR}/Release/Extend.exe")
+  add_custom_command(OUTPUT "${window_binary}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/Release"
+    COMMAND "${csc}" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001
+      "/lib:${fx}/WPF" /r:WindowsBase.dll /r:PresentationFramework.dll /r:PresentationCore.dll
+      /r:System.Xaml.dll /r:System.Web.Extensions.dll
+      "/win32icon:${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/extend.ico"
+      "/resource:Main.xaml,Main.xaml" "/out:${window_binary}" Desktop.cs Metrics.cs Backend.cs
+    WORKING_DIRECTORY "${window_dir}"
+    DEPENDS windows/Desktop.cs windows/Metrics.cs windows/Backend.cs windows/Main.xaml ../../scripts/extend.ico
+    VERBATIM)
+  add_custom_target(native-window ALL DEPENDS "${window_binary}")
+  add_executable(rtp-test rtp-test.cpp)
+  target_include_directories(rtp-test SYSTEM PRIVATE "${sdk}" "${rtc}/include")
+  target_link_libraries(rtp-test PRIVATE d3d11 dxgi "${rtc}/lib/datachannel.lib")
+  add_dependencies(rtp-test extend-media)
+  add_test(NAME nvenc-rtp-roundtrip COMMAND rtp-test)
+  set_tests_properties(nvenc-rtp-roundtrip PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+endif()
