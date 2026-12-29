@@ -3,6 +3,7 @@
 #include "pattern.hpp"
 #include "peer.hpp"
 #include "pipe.hpp"
+#include "stats.hpp"
 #include <iostream>
 
 namespace media {
@@ -34,10 +35,20 @@ struct Stream {
     Mode mode;
     Time origin = Clock::now();
     Time last{};
+    Stats stats{};
+    void report(const Converter& c, bool synthetic) {
+        auto json = stats.report(Clock::now(), c.width, c.height, mode.fps, synthetic);
+        if (!json.empty()) pipe.send("T" + json);
+    }
     void submit(Encoder& encoder, Time frame) {
+        const auto start = Clock::now();
         const auto timestamp = ticks(origin, frame);
-        encoder.encode(timestamp, peer.takeKey(), [&](std::span<const uint8_t> bytes, bool) {
-            if (pipe.alive()) peer.send(timestamp,bytes);
+        encoder.encode(timestamp, peer.takeKey(), [&](std::span<const uint8_t> bytes, bool idr) {
+            const auto encoded = Clock::now();
+            if (pipe.alive()) {
+                peer.send(timestamp,bytes);
+                stats.packet(bytes.size(),idr,ms(start,encoded),ms(encoded,Clock::now()));
+            }
         });
         last = frame;
     }
@@ -52,7 +63,9 @@ struct Stream {
             auto now = Clock::now();
             test.draw(i);
             c.convert();
+            stats.image(now,0,ms(now,Clock::now()),0);
             submit(encoder,now);
+            report(c,true);
             std::this_thread::sleep_until(now + std::chrono::microseconds(1000000 / mode.fps));
         }
     }
@@ -69,13 +82,16 @@ struct Stream {
                     if (mode.fps == 30 && fresh) std::this_thread::sleep_until(last + 32ms);
                     auto frame = src.next();
                     if (frame) {
+                        stats.image(frame->acquired,frame->acquireMs,frame->submitMs,frame->skipped);
                         submit(encoder,frame->acquired);
                         fresh = true;
                         budget.frame();
                     } else if (fresh && (peer.wantsKey() || Clock::now() - last >= 1s)) {
                         // Repeat only this epoch's last NV12 surface for PLI or a static desktop.
+                        ++stats.repeats;
                         submit(encoder,Clock::now());
                     } else if (!fresh && Clock::now() - opened > 2s) throw Lost{};
+                    report(src.converter,false);
                 }
                 return;
             } catch (Lost e) {
@@ -86,6 +102,7 @@ struct Stream {
                     || !budget.retry(Clock::now())) throw;
                 pipe.send("R" + std::to_string(e.status));
             }
+            ++stats.retries;
             Sleep(250);
         }
     }

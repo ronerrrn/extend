@@ -1,4 +1,4 @@
-#include "contracts.hpp"
+#include "stats.hpp"
 #include <iostream>
 using namespace media;
 #define CHECK(test) do { if (!(test)) { std::cerr << "check failed at " << __LINE__ << '\n'; return 1; } } while (false)
@@ -30,6 +30,18 @@ int main() {
     CHECK(budget.retry(t) && budget.retry(t + 7900ms) && !budget.retry(t + 8s));
     budget.frame();
     CHECK(budget.retry(t + 9s));
+    Stats stats;
+    stats.start = t;
+    stats.image(t,2,1,1);
+    stats.image(t+51ms,4,0,0);
+    stats.packet(1000,true,3,1);
+    CHECK(stats.report(t+900ms,1920,1080,60,false).empty());
+    auto first = stats.report(t+1s,1920,1080,60,false);
+    CHECK(first.find(R"("over50":1)") != first.npos && first.find(R"("acquireMs":3)") != first.npos);
+    auto empty = stats.report(t+2s,1920,1080,60,false);
+    CHECK(empty.find("acquireMs") == empty.npos && empty.find("encodeMs") == empty.npos);
+    stats.image(t+2s,1,1,0);
+    CHECK(stats.intervals.size()==1 && stats.intervals[0]==1949);
     CHECK(ticks(t, t + 1s) == 90000 && ticks(t, t + 50ms) == 4500);
     CHECK(ticks(t, t + 50000s) == static_cast<uint32_t>(4500000000ULL));
 }
