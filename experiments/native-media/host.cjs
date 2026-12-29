@@ -18,7 +18,8 @@ const check=args.includes('--check')
 const portrait=args.includes('--portrait')
 const {dimensions,rotateDesktop}=require('./orientation.cjs')
 const size=dimensions(portrait)
-let rotating
+let rotating,verticalMode=portrait
+const follow=args.includes('--follow-phone')
 const fmt=n=>Number.isFinite(n)?n.toFixed(1):'—'
 async function devices(...parameters) {
   const {stdout}=await promisify(execFile)(path.join(root,'build/display.exe'),parameters.map(String),
@@ -56,20 +57,30 @@ function display(kind,d) {
     const cap=d.fpsRequested===d.fpsLimit ? d.fpsLimit : d.fpsRequested+'→'+d.fpsLimit
     post('T',d.width+'×'+d.height+' · '+fmt(d.fps)+' FPS · лимит '+cap+' · L'+fmt(d.avcLevel/10))
   }
-  if (kind==='rx') post('V','Вывод '+fmt(d.shown)+' FPS   ·   Буфер '+fmt(d.bufferMs)+' мс   ·   Фризы '+(d.freezes??'—'))
+  if (kind==='rx') {
+    const source=follow?(d.viewerPortrait===1?'Книж.':d.viewerPortrait===0?'Альб.':'Нет ориентации'):'Вывод'
+    post('V',source+' · '+fmt(d.shown)+' FPS · Буфер '+fmt(d.bufferMs)+' мс · Фризы '+(d.freezes??'—'))
+  }
   if (kind==='system') post('M','CPU '+fmt(d.cpu)+'%   GPU '+fmt(d.gpu)+'%   RAM '+fmt(d.ramMiB)+'   VRAM '+fmt(d.vramMiB)+' МиБ')
 }
-function toggleDesktop() {
-  if (stopping || synthetic || !host || rotating || !screens.owned) return
-  rotating=rotateDesktop(dir,screens,devices,ensureLive).then(vertical=>{
+function toggleDesktop(requested=!verticalMode,peer) {
+  if (stopping || synthetic || !host || rotating || !screens.owned) return false
+  if (requested===verticalMode) return true
+  const stale=()=>peer && (host.server.peer!==peer || !peer.connected)
+  rotating=rotateDesktop(dir,screens,devices,()=>{
+    ensureLive()
+    if (stale()) throw Error('session ended')
+  }).then(vertical=>{
+    verticalMode=vertical
     post('O',vertical?'portrait':'landscape')
     console.log(vertical?'MttVDD 1080×1920':'MttVDD 1920×1080')
   }).catch(()=>{
-    if (stopping) return
+    if (stopping || stale()) return
     console.error('Не удалось повернуть MttVDD. Проверьте конфигурацию экранов.')
     process.exitCode=1
     stop()
   }).finally(()=>{rotating=undefined})
+  return true
 }
 async function openPanel() {
   panel=spawn(bin('media-panel'),check?['--check']:[],{stdio:['pipe','pipe','ignore'],windowsHide:true})
@@ -94,6 +105,10 @@ async function run() {
   }
   if ([synthetic,check,args.includes('--desktop')].filter(Boolean).length!==1)
     throw Error('mode')
+  if (follow && synthetic) {
+    stage='--follow-phone доступен только для --desktop'
+    throw Error('mode')
+  }
   await fs.mkdir(dir,{recursive:true})
   stage='окно и уведомления о блокировке Windows'
   await openPanel()
@@ -121,7 +136,7 @@ async function run() {
   if (![60,120].includes(fps)) throw Error('fps')
   rec=record(dir,option('record'),display,()=>console.warn('Диагностика неполна'))
   if (rec.file) console.log(rec.file)
-  host=nativeServer(nic,{synthetic,portrait,fps,status,sample:rec.sample,info:(kind,data)=>{
+  host=nativeServer(nic,{synthetic,portrait,follow:follow?toggleDesktop:undefined,fps,status,sample:rec.sample,info:(kind,data)=>{
     if (kind==='recovery') post('T','Восстановление дисплея…')
     console.log(kind,data??'')
   }})

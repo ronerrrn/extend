@@ -5,6 +5,7 @@ const { networkInterfaces } = require('node:os')
 const path = require('node:path')
 const { privateIp, validAnswer } = require('../../app/lan')
 const { LocalServer } = require('../../app/server')
+const { followViewer } = require('./follow.cjs')
 const exe = path.resolve(__dirname,'../../build/native/Release/extend-media.exe')
 const profiles = new Map([[96,'4200'],[97,'4d00'],[98,'6400'],[99,'42e0'],[100,'4200'],[101,'4d00'],[102,'42e0'],[103,'4200'],[104,'4d00'],[105,'6400'],[106,'42e0']])
 
@@ -72,7 +73,7 @@ function sourceArg(synthetic,portrait) {
   return portrait?'--pattern-portrait':'--pattern'
 }
 
-function nativeServer(nic, {synthetic=false, portrait=false, fps=60, status=()=>{}, sample=()=>{}, info=()=>{}}={}) {
+function nativeServer(nic, {synthetic=false, portrait=false, follow, fps=60, status=()=>{}, sample=()=>{}, info=()=>{}}={}) {
   let active
   const children = new Set()
   const server = new LocalServer(nic, signal, status)
@@ -132,7 +133,10 @@ function nativeServer(nic, {synthetic=false, portrait=false, fps=60, status=()=>
   }
   function signal({type,id,sdp,data}) {
     try {
-      if (type === 'join') return launch(id)
+      if (type === 'join') {
+        if (!synthetic && follow && server.peer?.id===id) followViewer(server.peer,follow)
+        return launch(id)
+      }
       if (active?.id !== id) return
       if (type === 'leave') return stop()
       if (type === 'metrics') return sample('rx',data)

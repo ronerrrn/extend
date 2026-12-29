@@ -7,7 +7,7 @@ const { createInterface }=require('node:readline')
 const extra={
   tx:['acquireMs','submitMs','sendMs','gapP50','gapP95','gapP99','gapMax','over50',
       'coalesced','repeats','retries','synthetic','fpsLimit','fpsRequested','avcLevel'],
-  rx:[],
+  rx:['viewerPortrait'],
   system:['ramMiB','vramMiB']
 }
 function clean(kind,input) {
