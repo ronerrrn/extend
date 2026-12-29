@@ -82,8 +82,8 @@ class Desktop {
 public:
     Device device;
     Converter converter;
-    explicit Desktop(const Source& src) : expected(src.screen), device(src.adapter.Get()),
-        converter(device, expected.width, expected.height, start(src.output.Get())) {}
+    explicit Desktop(const Source& src, bool limit720) : expected(src.screen), device(src.adapter.Get()),
+        converter(device, expected.width, expected.height, start(src.output.Get()), limit720) {}
 
     std::optional<Frame> next() {
         auto begin = Clock::now();

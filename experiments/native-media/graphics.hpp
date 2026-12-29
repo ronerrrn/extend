@@ -59,10 +59,10 @@ public:
     const UINT width, height;
     ComPtr<ID3D11Texture2D> bgra, nv12;
     // turns is clockwise in quarter turns, from the unrotated DXGI surface to the desktop.
-    Converter(const Device& d, UINT w, UINT h, UINT turns) :
-        width(w), height(h),
+    Converter(const Device& d, UINT w, UINT h, UINT turns, bool limit720 = false) :
+        width(limit720 ? (w > h ? 1280 : 720) : w), height(limit720 ? (w > h ? 720 : 1280) : h),
         bgra(d.texture(turns % 2 ? h : w, turns % 2 ? w : h, DXGI_FORMAT_B8G8R8A8_UNORM)),
-        nv12(d.texture(w, h, DXGI_FORMAT_NV12)) {
+        nv12(d.texture(width, height, DXGI_FORMAT_NV12)) {
         ComPtr<ID3D11VideoDevice> video;
         check(d.gpu.As(&video));
         check(d.context.As(&context));
@@ -71,7 +71,7 @@ public:
         desc.InputFrameRate = desc.OutputFrameRate = {60,1};
         desc.InputWidth = turns % 2 ? h : w;
         desc.InputHeight = turns % 2 ? w : h;
-        desc.OutputWidth = w; desc.OutputHeight = h;
+        desc.OutputWidth = width; desc.OutputHeight = height;
         desc.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
         ComPtr<ID3D11VideoProcessorEnumerator> formats;
         check(video->CreateVideoProcessorEnumerator(&desc, &formats));
