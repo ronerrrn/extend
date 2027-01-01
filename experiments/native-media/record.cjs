@@ -6,7 +6,7 @@ const { spawn }=require('node:child_process')
 const { createInterface }=require('node:readline')
 const extra={
   tx:['acquireMs','submitMs','sendMs','gapP50','gapP95','gapP99','gapMax','over50',
-      'coalesced','repeats','retries','synthetic','fpsLimit','fpsRequested','avcLevel'],
+      'coalesced','repeats','resumes','resumeMaxMs','retries','synthetic','fpsLimit','fpsRequested','avcLevel'],
   rx:['viewerPortrait'],
   system:['ramMiB','vramMiB']
 }

@@ -38,6 +38,17 @@ if(WIN32)
     list(APPEND cursor_headers "${header}")
   endforeach()
   add_custom_target(cursor-shaders DEPENDS ${cursor_headers})
+  # Localized MSVC /showIncludes can leave Ninja without header dependencies.
+  # Keep the worker, its tests and benchmark in sync even in that configuration.
+  if(CMAKE_GENERATOR MATCHES "Ninja")
+    set(media_headers contracts.hpp graphics.hpp cursor.hpp desktop.hpp encoder.hpp
+        network.hpp pattern.hpp peer.hpp pipe.hpp stats.hpp timing.hpp)
+    list(TRANSFORM media_headers PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+    set_property(SOURCE main.cpp pacing-bench.cpp cursor-test.cpp
+                 APPEND PROPERTY OBJECT_DEPENDS "${media_headers};${cursor_headers}")
+    set_property(SOURCE tests.cpp gpu-test.cpp nvenc-test.cpp rtp-test.cpp
+                 APPEND PROPERTY OBJECT_DEPENDS "${media_headers}")
+  endif()
   add_executable(extend-media main.cpp)
   add_dependencies(extend-media cursor-shaders)
   target_include_directories(extend-media PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
@@ -55,6 +66,12 @@ if(WIN32)
   target_link_libraries(gpu-test PRIVATE d3d11 dxgi)
   add_test(NAME gpu-colors-and-rotation COMMAND gpu-test)
   set_tests_properties(gpu-colors-and-rotation PROPERTIES SKIP_RETURN_CODE 77)
+  # Explicit opt-in. Measures cadence on synthetic textures while querying display topology.
+  add_executable(pacing-bench EXCLUDE_FROM_ALL pacing-bench.cpp)
+  add_dependencies(pacing-bench cursor-shaders)
+  target_include_directories(pacing-bench PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  target_include_directories(pacing-bench SYSTEM PRIVATE "${sdk}")
+  target_link_libraries(pacing-bench PRIVATE d3d11 dxgi)
   add_executable(nvenc-test nvenc-test.cpp)
   target_include_directories(nvenc-test SYSTEM PRIVATE "${sdk}")
   target_link_libraries(nvenc-test PRIVATE d3d11 dxgi)

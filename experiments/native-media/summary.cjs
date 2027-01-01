@@ -31,11 +31,12 @@ function summarize(rows,offset=10) {
   const tx=samples.filter(x=>x.kind==='tx')
   const system=samples.filter(x=>x.kind==='system')
   const values=(rows,k)=>rows.map(x=>x[k]).filter(Number.isFinite)
-  for (const k of ['ramMiB','vramMiB','acquireMs','submitMs','sendMs','gapP99','gapMax','over50','coalesced','repeats']) {
+  for (const k of ['ramMiB','vramMiB','acquireMs','submitMs','sendMs','gapP99','gapMax','over50','coalesced','repeats','resumes','resumeMaxMs']) {
     const v=values(k.endsWith('MiB')?system:tx,k)
     if (!v.length) continue
     const sum=v.reduce((a,b)=>a+b,0)
-    if (['over50','coalesced','repeats'].includes(k)) result[k]=sum
+    if (['over50','coalesced','repeats','resumes'].includes(k)) result[k]=sum
+    else if (k==='resumeMaxMs') result[k]=round(Math.max(...v))
     else if (['gapP99','gapMax'].includes(k)) result['worstSecond_'+k]=round(Math.max(...v))
     else result[k]=round(sum/v.length)
   }

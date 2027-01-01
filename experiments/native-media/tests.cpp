@@ -7,6 +7,8 @@ int main() {
     Screen p{L"physical", L"HP", false,true,true, 0,0,1920,1080,0,144};
     Screen v{L"virtual", L"#MTT1337#A", true,false,true, 1920,0,1920,1080,0,60};
     CHECK(select({p,v}) == v);
+    p.monitor.clear(); // physical monitor ID is unnecessary, geometry is still mandatory
+    CHECK(select({p,v}) == v);
     CHECK(!select({p}) && !select({v}) && !select({p,v,v}));
     auto bad = v; bad.active = false;
     CHECK(!select({p,bad}));
@@ -65,16 +67,64 @@ int main() {
         schedule.consumed(now);
         CHECK(schedule.due==now+schedule.period);
     }
+    // Topology checks may use spare time before the deadline. They cannot be deferred
+    // by a late wakeup or a run of empty acquisitions on a static screen.
+    DisplayChecks checks;
+    unsigned inspections=0;
+    auto verify=[&]{ ++inspections; };
+    checks.beforeCapture(t,verify);
+    checks.beforeWait(t+225ms,t+242ms,verify);
+    CHECK(inspections==1);
+    checks.beforeWait(t+232ms,t+249ms,verify);
+    checks.beforeCapture(t+250ms,verify);
+    CHECK(inspections==2);
+    checks.beforeWait(t+475ms,t+478ms,verify);
+    CHECK(inspections==2);
+    checks.beforeCapture(t+485ms,verify);
+    CHECK(inspections==3);
+    checks.beforeCapture(t+735ms,verify);
+    CHECK(inspections==4);
+    try {
+        checks.beforeWait(t+980ms,t+990ms,[]{throw 1;});
+        CHECK(false);
+    } catch (int) {}
+    checks.beforeCapture(t+985ms,verify);
+    CHECK(inspections==5);
+
+    Refresh refresh;
+    CHECK(!refresh.ready(t,true) && refresh.waitMs(t,true)==40);
+    CHECK(!refresh.received(t));
+    CHECK(!refresh.received(t+16ms));
+    CHECK(!refresh.ready(t+100ms,false));
+    CHECK(refresh.waitMs(t+115ms+600us,false)==1);
+    CHECK(refresh.ready(t+116ms,false));
+    refresh.repeated(t+116ms,false);
+    CHECK(!refresh.ready(t+315ms,false) && refresh.ready(t+316ms,false));
+    refresh.repeated(t+316ms,false);
+    CHECK(!refresh.ready(t+1315ms,false) && refresh.ready(t+1316ms,false));
+    CHECK(refresh.waitMs(t+800ms,false)==40);
+    CHECK(refresh.received(t+1320ms));
+    CHECK(refresh.waitMs(t+1320ms,true)==0 && refresh.waitMs(t+1320ms,false)==20);
+    refresh.repeated(t+1340ms,true);
+    CHECK(!refresh.ready(t+1540ms,false));
+    CHECK(refresh.received(t+1800ms));
+    CHECK(!refresh.received(t+1890ms) && !refresh.ready(t+1900ms,false));
+    refresh = Refresh{};
+    CHECK(!refresh.ready(t+10s,true)); // new display epoch
     Stats stats;
     stats.start = t;
     stats.image(t,2,1,1);
     stats.image(t+51ms,4,0,0);
     stats.packet(1000,true,3,1);
     CHECK(stats.report(t+900ms,1920,1080,60,false).empty());
+    stats.resume(3.2);
+    stats.resume(7.5);
     auto first = stats.report(t+1s,1920,1080,60,false);
     CHECK(first.find(R"("over50":1)") != first.npos && first.find(R"("acquireMs":3)") != first.npos);
+    CHECK(first.find(R"("resumes":2)")!=first.npos && first.find(R"("resumeMaxMs":7.5)")!=first.npos);
     auto empty = stats.report(t+2s,1920,1080,60,false);
     CHECK(empty.find("acquireMs") == empty.npos && empty.find("encodeMs") == empty.npos);
+    CHECK(empty.find(R"("resumes":0)")!=empty.npos && empty.find("resumeMaxMs")==empty.npos);
     stats.image(t+2s,1,1,0);
     CHECK(stats.intervals.size()==1 && stats.intervals[0]==1949);
     CHECK(ticks(t, t + 1s) == 90000 && ticks(t, t + 50ms) == 4500);

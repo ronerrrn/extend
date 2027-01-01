@@ -4,6 +4,7 @@
 #include "peer.hpp"
 #include "pipe.hpp"
 #include "stats.hpp"
+#include "timing.hpp"
 #include <iostream>
 
 namespace media {
@@ -30,49 +31,33 @@ Mode negotiate(Peer& peer, const Pipe& pipe, UINT requested, UINT mbps) {
     return {profile, cap.fps, bitrateMbps(level,mbps), cap.limit720};
 }
 
-class FrameTimer {
-    // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION is available from Windows 10 1803.
-    HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 2, TIMER_MODIFY_STATE | SYNCHRONIZE);
-public:
-    FrameTimer() = default;
-    FrameTimer(const FrameTimer&) = delete;
-    ~FrameTimer() { if (timer) CloseHandle(timer); }
-    void waitUntil(Time deadline) {
-        auto remaining = deadline - Clock::now();
-        if (remaining <= Clock::duration::zero()) return;
-        LARGE_INTEGER delay{};
-        delay.QuadPart = -std::max<int64_t>(1, std::chrono::duration_cast<std::chrono::nanoseconds>(remaining).count()/100);
-        if (!timer || !SetWaitableTimer(timer,&delay,0,nullptr,nullptr,FALSE) ||
-            WaitForSingleObject(timer,50) != WAIT_OBJECT_0) std::this_thread::sleep_until(deadline);
-    }
-};
 struct Stream {
     const Pipe& pipe;
     Peer& peer;
     Mode mode;
     Time origin = Clock::now();
-    Time last{};
     Stats stats{};
     Cadence cadence{mode.fps};
-    FrameTimer timer{};
     void report(const Converter& c, bool synthetic) {
         auto json = stats.report(Clock::now(), c.width, c.height, mode.fps, synthetic, mode.mbps);
         if (!json.empty()) pipe.send("T" + json);
     }
-    void submit(Encoder& encoder, Time frame) {
+    void submit(Encoder& encoder, Time frame, bool resumed = false) {
         const auto start = Clock::now();
         const auto timestamp = ticks(origin, frame);
         encoder.encode(timestamp, peer.takeKey(), [&](std::span<const uint8_t> bytes, bool idr) {
             const auto encoded = Clock::now();
             if (pipe.alive()) {
                 peer.send(timestamp,bytes);
-                stats.packet(bytes.size(),idr,ms(start,encoded),ms(encoded,Clock::now()));
+                const auto sent = Clock::now();
+                stats.packet(bytes.size(),idr,ms(start,encoded),ms(encoded,sent));
+                if (resumed) stats.resume(ms(frame,sent));
             }
         });
-        last = frame;
         cadence.consumed(frame);
     }
     void pattern(bool portrait) {
+        FrameTimer timer;
         auto cards = adapters();
         if (cards.empty()) throw std::runtime_error("gpu");
         Device d(cards.front().Get());
@@ -96,22 +81,28 @@ struct Stream {
             try {
                 Desktop src(findSource(identity),mode.limit720);
                 Encoder encoder(src.device,src.converter,mode.profile,mode.fps,mode.mbps * 1000000);
-                bool fresh = false;
+                DesktopTimer timer;
+                Refresh refresh;
                 const auto opened = Clock::now();
                 while (pipe.alive() && peer.connected()) {
                     // Pace before AcquireNextFrame so DXGI coalesces updates while the source runs faster.
-                    timer.waitUntil(cadence.due);
-                    auto frame = src.next();
+                    timer.waitUntil(cadence.due,[&]{ src.verify(); });
+                    if (!pipe.alive() || !peer.connected()) return;
+                    // Even when a refresh or PLI is due, first try to acquire newer pixels.
+                    auto frame = src.next(refresh.waitMs(Clock::now(),peer.wantsKey()));
                     if (frame) {
                         stats.image(frame->acquired,frame->acquireMs,frame->submitMs,frame->skipped);
-                        submit(encoder,frame->acquired);
-                        fresh = true;
+                        submit(encoder,frame->acquired,refresh.received(frame->acquired));
                         budget.frame();
-                    } else if (fresh && (peer.wantsKey() || Clock::now() - last >= 1s)) {
-                        // Repeat only this epoch's last NV12 surface for PLI or a static desktop.
-                        ++stats.repeats;
-                        submit(encoder,Clock::now());
-                    } else if (!fresh && Clock::now() - opened > 2s) throw Lost{};
+                    } else {
+                        const auto now = Clock::now();
+                        const bool key = peer.wantsKey();
+                        if (refresh.ready(now,key)) {
+                            ++stats.repeats;
+                            submit(encoder,now);
+                            refresh.repeated(now,key);
+                        } else if (!refresh.image && now - opened > 2s) throw Lost{};
+                    }
                     report(src.converter,false);
                 }
                 return;

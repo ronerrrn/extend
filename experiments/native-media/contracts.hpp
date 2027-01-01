@@ -82,6 +82,54 @@ struct Cadence {
         due = std::max(due + period, now + period * 9 / 10);
     }
 };
+struct DisplayChecks {
+    static constexpr auto interval = std::chrono::milliseconds(250);
+    std::optional<Time> expires;
+    template<class Verify>
+    void beforeCapture(Time now, Verify verify) {
+        if (expires && now < *expires) return;
+        verify();
+        expires = now + interval;
+    }
+    template<class Verify>
+    void beforeWait(Time now, Time due, Verify verify) {
+        if (due <= now) return;
+        // Allow a little wake-up jitter. Never postpone a check past its original expiry.
+        if (expires && due + std::chrono::milliseconds(2) < *expires) return;
+        verify();
+        expires = now + interval;
+    }
+};
+
+// One schedule per successfully opened desktop. No repeated frame until that
+// exact desktop has delivered an image. Refresh after motion, then back off.
+struct Refresh {
+    std::optional<Time> image;
+    Time due{};
+    bool settling = false;
+    bool received(Time now) {
+        using namespace std::chrono_literals;
+        const bool resumed = image && now - *image >= 250ms;
+        settling = !image || resumed || now - *image <= 50ms;
+        image = now;
+        due = now + (settling ? 100ms : 1s);
+        return resumed;
+    }
+    bool ready(Time now, bool pli) const { return image && (pli || now >= due); }
+    unsigned waitMs(Time now, bool pli) const {
+        using namespace std::chrono_literals;
+        if (!image) return 40;
+        if (ready(now,pli)) return 0;
+        // AcquireNextFrame wakes on input. Avoid extra polling on a quiet desktop.
+        const auto cap = now - *image < 300ms ? 20ms : 40ms;
+        return static_cast<unsigned>(std::min(cap, std::chrono::ceil<std::chrono::milliseconds>(due-now)).count());
+    }
+    void repeated(Time now, bool key) {
+        using namespace std::chrono_literals;
+        due = now + (settling && !key ? 200ms : 1s);
+        settling = false;
+    }
+};
 struct Recovery {
     std::optional<Time> since;
     bool retry(Time now) {

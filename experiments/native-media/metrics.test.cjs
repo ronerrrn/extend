@@ -28,6 +28,16 @@ test('warmup excluded, gaps summed, worst one-second p99 labeled, missing receiv
   assert.equal(result.worstSecond_gapP99,69)
   assert.deepEqual(result.issues,['incomplete rx','incomplete system'])
 })
+test('refreshes are separate from resumed images, missing latency stays unknown',()=>{
+  const rows=[{at:0,kind:'tx',...clean('tx',{resumes:1,resumeMaxMs:5.7,repeats:2})},
+              {at:1000,kind:'tx',...clean('tx',{resumes:2,resumeMaxMs:7.8,repeats:3})}]
+  const window=summarize(rows,0)
+  assert.equal(window.repeats,5)
+  assert.equal(window.resumes,3)
+  assert.equal(window.resumeMaxMs,7.8)
+  assert.equal(summarize([{kind:'tx',at:0}],0).resumeMaxMs,undefined)
+  assert.equal(clean('tx',{resumeMaxMs:Infinity}).resumeMaxMs,undefined)
+})
 test('a short peak or an idle interval cannot validate a sustained-rate run',()=>{
   const rows=[
     {at:0,kind:'rx',shown:1,dropped:3},

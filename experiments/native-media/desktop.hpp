@@ -2,7 +2,7 @@
 #include "cursor.hpp"
 
 namespace media {
-inline Screen current() {
+inline std::vector<Screen> enumerateScreens(bool includePhysicalIds = false) {
     std::vector<Screen> screens;
     for (DWORD i = 0;; ++i) {
         DISPLAY_DEVICEW dev{}; dev.cb = sizeof(dev);
@@ -10,7 +10,10 @@ inline Screen current() {
         const bool vdd = !wcscmp(dev.DeviceString, L"Virtual Display Driver") &&
             !_wcsicmp(dev.DeviceID, L"Root\\MttVDD");
         DISPLAY_DEVICEW monitor{}; monitor.cb = sizeof(monitor);
-        EnumDisplayDevicesW(dev.DeviceName, 0, &monitor, EDD_GET_DEVICE_INTERFACE_NAME);
+        // Selection needs the interface ID only for MttVDD. Keep every output's
+        // geometry and primary flag for overlap and main-screen checks.
+        if (vdd || includePhysicalIds)
+            EnumDisplayDevicesW(dev.DeviceName, 0, &monitor, EDD_GET_DEVICE_INTERFACE_NAME);
         DISPLAY_DEVICEW extra{}; extra.cb = sizeof(extra);
         if (vdd && EnumDisplayDevicesW(dev.DeviceName, 1, &extra, EDD_GET_DEVICE_INTERFACE_NAME))
             throw Lost{};
@@ -22,7 +25,11 @@ inline Screen current() {
             int(mode.dmPosition.x), int(mode.dmPosition.y), int(mode.dmPelsWidth),
             int(mode.dmPelsHeight), int(mode.dmDisplayOrientation), int(mode.dmDisplayFrequency)});
     }
-    auto target = select(screens);
+    return screens;
+}
+
+inline Screen current() {
+    auto target = select(enumerateScreens());
     if (!target) throw Lost{};
     return *target;
 }
@@ -66,7 +73,6 @@ struct Frame {
 class Desktop {
     Screen expected;
     ComPtr<IDXGIOutputDuplication> duplication;
-    Time inspected{};
     UINT rotation() {
         DXGI_OUTDUPL_DESC desc{};
         duplication->GetDesc(&desc);
@@ -89,16 +95,15 @@ public:
         converter(device, expected.width, expected.height, start(src.output.Get()), limit720),
         cursor(device, converter, expected.width, expected.height, rotation()) {}
 
-    std::optional<Frame> next() {
-        auto begin = Clock::now();
-        if (begin - inspected > std::chrono::milliseconds(250)) {
-            if (current() != expected) throw Lost{};
-            inspected = begin;
-        }
+    void verify() const {
+        if (current() != expected) throw Lost{};
+    }
+
+    std::optional<Frame> next(UINT timeoutMs) {
         DXGI_OUTDUPL_FRAME_INFO info{};
         ComPtr<IDXGIResource> acquired;
-        begin = Clock::now();
-        HRESULT hr = duplication->AcquireNextFrame(40, &info, &acquired);
+        const auto begin = Clock::now();
+        HRESULT hr = duplication->AcquireNextFrame(timeoutMs, &info, &acquired);
         auto now = Clock::now();
         if (hr == DXGI_ERROR_WAIT_TIMEOUT) return {};
         check(hr);

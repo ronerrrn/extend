@@ -125,7 +125,10 @@ public:
         const bool present = info.LastPresentTime.QuadPart != 0;
         const bool before = bounds().has_value();
         if (info.LastMouseUpdateTime.QuadPart) {
-            pos = info.PointerPosition;
+            const auto& next = info.PointerPosition;
+            if (!present && valid && !info.PointerShapeBufferSize && pos.Visible == next.Visible &&
+                pos.Position.x == next.Position.x && pos.Position.y == next.Position.y) return false;
+            pos = next;
             if (info.PointerShapeBufferSize || (pos.Visible && !valid))
                 readShape(owner, info.PointerShapeBufferSize);
         }

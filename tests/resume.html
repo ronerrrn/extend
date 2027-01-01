@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Extend · Плавность прокрутки</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f4f3;color:#171719;font:16px/1.45 "Segoe UI",sans-serif}
+header{background:#121213;color:#fff;padding:3vh 6vw}
+section,main{max-width:1100px;margin:auto}
+section{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+b{font-weight:600}
+h1{font-size:clamp(23px,3vw,40px);margin:5px 0;letter-spacing:-.03em}
+output{color:#c6c6ca;font-variant-numeric:tabular-nums}
+button{color:#141414;font:bold 16px "Segoe UI";background:#fff;border:0;border-radius:10px;padding:13px 22px;cursor:pointer}
+button:disabled{background:#282828;color:#eee;cursor:default}
+main{width:88vw;height:72vh;overflow:hidden;border-bottom:1px solid #ccc}
+article{height:120px;padding:16px 0;border-bottom:1px solid #bfbfc4;overflow:hidden}
+code{font:14px Consolas,monospace;color:#4b5057}
+p{margin:5px 0;font-size:18px}
+small{font-size:13px;color:#434347}
+footer{text-align:center;font-size:14px;color:#555;padding:2vh 0}
+</style>
+</head>
+<body>
+<header><section>
+<div><b>Extend &nbsp; / &nbsp; 60 FPS</b><h1 id="phase">Проверка плавности</h1>
+<output id="detail">10 с прогрева · 6 циклов по 10 с</output></div>
+<button id="start" type="button">Начать · Пробел</button>
+</section></header>
+<main id="page"></main>
+<footer>Сравните первые кадры движения и чёткость букв после остановки.</footer>
+<script>
+const page = document.getElementById('page')
+const phase = document.getElementById('phase')
+const detail = document.getElementById('detail')
+const start = document.getElementById('start')
+const rows = Array.from({length:60},(_,i)=>
+  '<article><code>'+String(i+1).padStart(2,'0')+' &nbsp; / &nbsp; 0123456789 · Il1 | O0 · ШЩ ЖЁ</code>'+
+  '<p>Съешь ещё этих мягких французских булок, да выпей чаю.</p>'+
+  '<small>Тонкие штрихи · abcdefghijklmnopqrstuvwxyz · 0,1 с &nbsp; 0,3 с &nbsp; 1,0 с</small></article>')
+page.innerHTML = rows.join('')
+let origin, lastPhase
+function show(name, note) {
+  phase.textContent = name
+  detail.textContent = note
+}
+function run() {
+  if (start.disabled) return
+  start.disabled = true
+  start.textContent = 'Идёт тест'
+  origin = performance.now()
+  lastPhase = -1
+  requestAnimationFrame(step)
+}
+function step(t) {
+  const ms = Math.max(0,t-origin)
+  const slot = Math.min(12, Math.floor((ms-10000)/5000))
+  const moving = slot < 0 || slot % 2 === 1
+  if (slot !== lastPhase) {
+    lastPhase = slot
+    if (slot === 12) {
+      page.scrollTop = 0
+      show('Проверка завершена','6 циклов · 70 секунд')
+      start.disabled = false
+      start.textContent = 'Повторить · Пробел'
+      return
+    }
+    show(slot < 0 ? 'Прогрев' : moving ? 'Прокрутка' : 'Пауза',
+         slot < 0 ? '10 с · 600 пикселей/с' : 'Цикл '+(1+Math.floor(slot/2))+' из 6 · 5 с')
+  }
+  // Alternate direction to avoid a visible jump between moving and still phases.
+  // Leave the page completely unchanged during the pause, including the header.
+  const forward = slot < 0 ? ms < 5000 : Math.floor(slot/2)%2 === 0
+  const delta = moving ? (ms%5000)*.6 : 0
+  page.scrollTop = Math.round(forward ? delta : 3000-delta)
+  if (moving) requestAnimationFrame(step)
+  else setTimeout(()=>requestAnimationFrame(step),
+                  Math.max(0,origin+10000+(slot+1)*5000-performance.now()))
+}
+start.addEventListener('click',run)
+document.addEventListener('keydown',e=>{
+  if (e.code==='Space') {e.preventDefault(); if (!e.repeat) run()}
+})
+</script>
+</body>
+</html>

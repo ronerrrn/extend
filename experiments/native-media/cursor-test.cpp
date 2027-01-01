@@ -95,6 +95,10 @@ void scenario(Device& d, UINT turn, bool scale) {
     DXGI_OUTDUPL_FRAME_INFO image{};
     image.LastPresentTime.QuadPart=1;
     expect(image,{{208,108,235},{236,108,32},{236,124,134},{198,100,32}});
+    require(!cursor.update(f,event(200,100,true)),"unchanged visible cursor");
+    auto still = event(200,100,true);
+    still.LastPresentTime.QuadPart = 2;
+    expect(still,{{208,108,235},{236,108,32}});
     expect(event(212,100,true),{{208,108,32},{218,108,235},{248,108,32}});
     expect(event(-12,-16,true),{{4,4,235},{22,6,134},{218,108,32}});
     expect(event(width-12,height-10,true),{{width-5,height-5,235},{4,4,32}});

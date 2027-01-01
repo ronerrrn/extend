@@ -9,6 +9,8 @@ struct Stats {
     Time start = Clock::now();
     std::optional<Time> previous;
     unsigned captured{}, encoded{}, skipped{}, keyframes{}, retries{}, repeats{};
+    unsigned resumes{};
+    double resumeMax{};
     uint64_t bytes{};
     double acquire{}, submit{}, encode{}, send{};
     std::vector<double> intervals;
@@ -19,6 +21,11 @@ struct Stats {
         skipped += coalesced;
         if (previous) intervals.push_back(ms(*previous,acquired));
         previous = acquired;
+    }
+    // First new image after a quiet period. This measures the sender only.
+    void resume(double elapsed) {
+        ++resumes;
+        resumeMax = std::max(resumeMax,elapsed);
     }
     void packet(size_t size, bool key, double encoding, double sending) {
         ++encoded;
@@ -36,6 +43,8 @@ struct Stats {
           << ",\"fps\":" << encoded/seconds << ",\"sent\":" << encoded/seconds
           << ",\"mbps\":" << bytes*8e-6/seconds << ",\"keyframes\":" << keyframes
           << ",\"coalesced\":" << skipped << ",\"repeats\":" << repeats << ",\"retries\":" << retries;
+        s << ",\"resumes\":" << resumes;
+        if (resumes) s << ",\"resumeMaxMs\":" << resumeMax;
         if (captured) {
             if (!synthetic) s << ",\"acquireMs\":" << acquire/captured;
             s << ",\"submitMs\":" << submit/captured;
