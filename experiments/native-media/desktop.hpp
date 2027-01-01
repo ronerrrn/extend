@@ -1,5 +1,5 @@
 #pragma once
-#include "graphics.hpp"
+#include "cursor.hpp"
 
 namespace media {
 inline Screen current() {
@@ -82,8 +82,12 @@ class Desktop {
 public:
     Device device;
     Converter converter;
+private:
+    Cursor cursor;
+public:
     explicit Desktop(const Source& src, bool limit720) : expected(src.screen), device(src.adapter.Get()),
-        converter(device, expected.width, expected.height, start(src.output.Get()), limit720) {}
+        converter(device, expected.width, expected.height, start(src.output.Get()), limit720),
+        cursor(device, converter, expected.width, expected.height, rotation()) {}
 
     std::optional<Frame> next() {
         auto begin = Clock::now();
@@ -102,19 +106,20 @@ public:
             IDXGIOutputDuplication* owner;
             ~Lease() { if (owner) owner->ReleaseFrame(); }
         } lease{duplication.Get()};
-        // Pointer-only notification. There is no new desktop image.
-        if (!info.LastPresentTime.QuadPart) return {};
-        ComPtr<ID3D11Texture2D> image;
-        check(acquired.As(&image));
-        D3D11_TEXTURE2D_DESC source{}, dest{};
-        image->GetDesc(&source);
-        converter.bgra->GetDesc(&dest);
-        if (source.Width != dest.Width || source.Height != dest.Height || source.Format != dest.Format)
-            throw Lost{};
-        device.context->CopyResource(converter.bgra.Get(), image.Get());
+        if (!cursor.update(*duplication.Get(), info)) return {};
+        if (info.LastPresentTime.QuadPart) {
+            ComPtr<ID3D11Texture2D> image;
+            check(acquired.As(&image));
+            D3D11_TEXTURE2D_DESC source{}, dest{};
+            image->GetDesc(&source);
+            converter.bgra->GetDesc(&dest);
+            if (source.Width != dest.Width || source.Height != dest.Height || source.Format != dest.Format)
+                throw Lost{};
+            device.context->CopyResource(converter.bgra.Get(), image.Get());
+        }
         lease.owner = nullptr;
         check(duplication->ReleaseFrame());
-        converter.convert();
+        cursor.convert(converter);
         return Frame{now,ms(begin, now),ms(now, Clock::now()),
             info.AccumulatedFrames ? info.AccumulatedFrames - 1 : 0};
     }
