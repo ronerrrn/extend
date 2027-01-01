@@ -113,8 +113,7 @@ sealed class Panel : Form {
         }
     }
     protected override void WndProc(ref Message m) {
-        if (m.Msg==0x02B1 && (m.WParam.ToInt32()==7 || m.WParam.ToInt32()==2 ||
-            m.WParam.ToInt32()==4 || m.WParam.ToInt32()==6)) { Close(); return; }
+        if (SessionMessages.RequiresStop(m.Msg,m.WParam)) { Close(); return; }
         base.WndProc(ref m);
     }
     protected override void OnFormClosed(FormClosedEventArgs e) {

@@ -128,8 +128,7 @@ sealed class Desktop {
         win.Closed+=delegate {timer.Stop();if(hwnd!=IntPtr.Zero)WTSUnRegisterSessionNotification(hwnd);};
     }
     IntPtr OnMessage(IntPtr handle,int message,IntPtr w,IntPtr l,ref bool handled) {
-        int n=w.ToInt32();
-        if(message==0x02B1 && (n==7 || n==2 || n==4 || n==6)) Stop();
+        if(SessionMessages.RequiresStop(message,w)) Stop();
         return IntPtr.Zero;
     }
     void Tick() {
@@ -318,6 +317,15 @@ sealed class Desktop {
 
     // Local layout and state checks. No display activation, signaling, real invite or screen capture.
     void SelfTest() {
+        // A wide WPARAM on an unrelated message used to throw in the WPF hook.
+        bool handled=false;
+        var wide=new IntPtr(0x100000007L);
+        OnMessage(hwnd,0x8001,wide,IntPtr.Zero,ref handled);
+        if(handled || SessionMessages.RequiresStop(0x8001,new IntPtr(7)) ||
+           SessionMessages.RequiresStop(0x02B1,wide) || SessionMessages.RequiresStop(0x02B1,new IntPtr(8)))
+            throw new InvalidOperationException();
+        foreach(int change in new[]{2,4,6,7})
+            if(!SessionMessages.RequiresStop(0x02B1,new IntPtr(change))) throw new InvalidOperationException();
         if(network.Items.Count==0) {network.Items.Add("192.0.2.1");network.SelectedIndex=0;}
         if(!String.IsNullOrEmpty(preview)) {
             network.Items.Clear();network.Items.Add("192.0.2.1");network.SelectedIndex=0;
@@ -396,6 +404,7 @@ sealed class Desktop {
 
     [STAThread] static int Main(string[] args) {
         bool test=args.Length>0 && args[0]=="--check";
+        string failure="Ошибка запуска Extend.";
         try {
             bool first;
             using(var mutex=new Mutex(true,@"Local\ExtendDesktop",out first)) {
@@ -414,13 +423,14 @@ sealed class Desktop {
                     desktop.win.WindowStartupLocation=WindowStartupLocation.Manual;
                     desktop.win.Left=-10000;desktop.win.Top=-10000;
                 }
+                failure="Ошибка в окне Extend.";
                 app.Run(desktop.win);
                 if(desktop.useCompatibility)return Compatibility(false);
                 return Environment.ExitCode;
             }
         } catch(Exception e) {
-            if(test)Console.Error.WriteLine(e.GetType().Name+" "+e.Message);
-            else MessageBox.Show("Ошибка инициализации окна Extend.","Extend");
+            if(test)Console.Error.WriteLine(e.GetType().Name);
+            else MessageBox.Show(failure+"\nТип ошибки — "+e.GetType().Name,"Extend");
             return 1;
         }
     }

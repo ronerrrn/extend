@@ -82,12 +82,13 @@ if(WIN32)
   set(csc "$ENV{SystemRoot}/Microsoft.NET/Framework64/v4.0.30319/csc.exe")
   file(TO_NATIVE_PATH "${CMAKE_BINARY_DIR}/Release/media-panel.exe" panel_binary)
   file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/Panel.cs" panel_source)
+  file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/windows/SessionMessages.cs" session_source)
   add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/Release/media-panel.exe"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/Release"
     COMMAND "${csc}" /nologo /target:exe /platform:x64 /optimize+ /codepage:65001
       /r:System.Drawing.dll /r:System.Windows.Forms.dll
-      "/out:${panel_binary}" "${panel_source}"
-    DEPENDS Panel.cs VERBATIM)
+      "/out:${panel_binary}" "${panel_source}" "${session_source}"
+    DEPENDS Panel.cs windows/SessionMessages.cs VERBATIM)
   add_custom_target(media-panel ALL DEPENDS "${CMAKE_BINARY_DIR}/Release/media-panel.exe")
   set(fx "$ENV{SystemRoot}/Microsoft.NET/Framework64/v4.0.30319")
   set(window_dir "${CMAKE_CURRENT_SOURCE_DIR}/windows")
@@ -98,9 +99,9 @@ if(WIN32)
       "/lib:${fx}/WPF" /r:WindowsBase.dll /r:PresentationFramework.dll /r:PresentationCore.dll
       /r:System.Xaml.dll /r:System.Web.Extensions.dll
       "/win32icon:${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/extend.ico"
-      "/resource:Main.xaml,Main.xaml" "/out:${window_binary}" Desktop.cs Metrics.cs Backend.cs
+      "/resource:Main.xaml,Main.xaml" "/out:${window_binary}" Desktop.cs Metrics.cs Backend.cs SessionMessages.cs
     WORKING_DIRECTORY "${window_dir}"
-    DEPENDS windows/Desktop.cs windows/Metrics.cs windows/Backend.cs windows/Main.xaml ../../scripts/extend.ico
+    DEPENDS windows/Desktop.cs windows/Metrics.cs windows/Backend.cs windows/SessionMessages.cs windows/Main.xaml ../../scripts/extend.ico
     VERBATIM)
   add_custom_target(native-window ALL DEPENDS "${window_binary}")
   add_executable(rtp-test rtp-test.cpp)
