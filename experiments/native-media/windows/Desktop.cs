@@ -157,7 +157,8 @@ sealed class Desktop {
     }
     void Portrait(bool on) {
         vertical=on;
-        rotate.Content=on?"В альбомный":"В книжный";
+        Text("RotateLabel",on?"В альбомный":"В книжный");
+        Get<Rectangle>("RotateTarget").RenderTransform=new RotateTransform(on?90:0);
         Get<Canvas>("Tablet").RenderTransform=new RotateTransform(on?-90:0);
         if(started && width>0) {
             if ((height>width)!=on) {int w=width;width=height;height=w;}
@@ -323,7 +324,9 @@ sealed class Desktop {
             available=true;Notice("");Text("Display","Монитор отключён");Controls();
             Render(preview);
         }
-        resolution.SelectedIndex=4;
+        resolution.SelectedIndex=1;
+        rotate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(resolution.SelectedIndex!=4 || Get<TextBlock>("RotateLabel").Text!="В альбомный")throw new Exception();
         if(!Args().Contains("--portrait") || !Args().Contains("--size=900")) throw new Exception();
         Get<Button>("Lite").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(!Args().Contains("--size=720 --fps=30 --mbps=5")) throw new Exception();
@@ -334,7 +337,7 @@ sealed class Desktop {
         Receive("status",new Map{{"state","connected"}});
         if(Get<Image>("Qr").Source!=null || until!=0) throw new Exception();
         Receive("orientation",false);
-        if(width!=1280 || height!=720 || resolution.SelectedIndex!=2) throw new Exception();
+        if(width!=1280 || height!=720 || resolution.SelectedIndex!=2 || Get<TextBlock>("RotateLabel").Text!="В книжный") throw new Exception();
         Receive("tx",new Map{{"fps",30},{"width",1280},{"height",720},{"fpsLimit",30}});
         Receive("rx",new Map{{"shown",30},{"width",1280},{"height",720}});
         Get<Button>("Diagnostics").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

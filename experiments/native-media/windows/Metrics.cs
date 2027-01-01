@@ -8,6 +8,7 @@ using System.Windows.Media;
 using Map = System.Collections.Generic.Dictionary<string,object>;
 
 sealed class Metrics {
+    double resumeMax;
     readonly Dictionary<string,TextBlock> values=new Dictionary<string,TextBlock>();
     static readonly CultureInfo culture=CultureInfo.GetCultureInfo("ru-RU");
     static readonly Brush muted=new SolidColorBrush(Color.FromRgb(175,175,175));
@@ -33,7 +34,8 @@ sealed class Metrics {
         Add(container,"Передача",new [] {
             "mbps|Битрейт","target|Цель NVENC","rtt|RTT WebSocket","jitterMs|Джиттер",
             "bufferMs|Буфер приёма","loss|Потери","lost|Пакетов потеряно","sendMs|Передача в трек",
-            "limit|Лимит FPS","avc|H.264 Level","gapP95|Интервал p95","over50|Паузы > 50 мс","retries|Восстановления"
+            "limit|Лимит FPS","avc|H.264 Level","gapP95|Интервал p95","over50|Паузы > 50 мс","retries|Восстановления",
+            "repeats|Повторы кадра","resumeMaxMs|После паузы, макс."
         });
         Add(container,"Приёмник",new [] {
             "decode|Декодирование","shown|Вывод","screen|Разрешение","decodeMs|На декодирование",
@@ -52,12 +54,14 @@ sealed class Metrics {
             var label=new TextBlock {Text=parts[1],Foreground=muted,FontSize=13};
             var value=new TextBlock {Text="—",FontSize=13,TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Right};
             if (parts[0]=="decoder") { DockPanel.SetDock(label,Dock.Top);value.TextAlignment=TextAlignment.Left; }
+            if (parts[0]=="resumeMaxMs")
+                dock.ToolTip="Максимальное время от получения первого кадра после паузы от 250 мс до передачи в WebRTC за сеанс. Без сети и вывода на телефоне.";
             dock.Children.Add(label);dock.Children.Add(value);panel.Children.Add(dock);
             values.Add(parts[0],value);
         }
     }
     public void Set(string key,string value) { values[key].Text=value; }
-    public void Clear() { foreach(var t in values.Values) t.Text="—"; }
+    public void Clear() { resumeMax=0; foreach(var t in values.Values) t.Text="—"; }
     void Group(Map row,string keys,string unit,int digits) {
         foreach(string key in keys.Split(' ')) Set(key,N(row,key,unit,digits));
     }
@@ -65,8 +69,12 @@ sealed class Metrics {
         if (kind=="tx") {
             Group(row,"capture fps sent"," FPS",1);
             Group(row,"encodeMs acquireMs submitMs sendMs gapP95"," мс",2);
+            if (row.ContainsKey("resumeMaxMs")) {
+                resumeMax=Math.Max(resumeMax,Convert.ToDouble(row["resumeMaxMs"]));
+                Set("resumeMaxMs",resumeMax.ToString("F2",culture)+" мс");
+            }
             Group(row,"mbps target"," Мбит/с",1);
-            Group(row,"over50 retries","",0);
+            Group(row,"over50 retries repeats","",0);
             Set("video",Size(row));
             Set("limit",Text(row,"fpsLimit"));
             Set("avc",row.ContainsKey("avcLevel")?(Convert.ToDouble(row["avcLevel"])/10).ToString("F1",CultureInfo.InvariantCulture):"—");

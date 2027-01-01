@@ -15,11 +15,11 @@
     <Style TargetType="Button">
       <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#C0C0C0"/>
       <Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Padding" Value="3,5"/>
+      <Setter Property="Padding" Value="3,5"/><Setter Property="BorderThickness" Value="0"/>
       <Setter Property="Template">
         <Setter.Value><ControlTemplate TargetType="Button">
           <Border x:Name="Face" CornerRadius="11" Background="{TemplateBinding Background}"
-                  Padding="{TemplateBinding Padding}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="0">
+                  Padding="{TemplateBinding Padding}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
             <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
           </Border>
           <ControlTemplate.Triggers>
@@ -186,10 +186,27 @@
               </Canvas>
             </Canvas>
           </Viewbox>
-          <Button x:Name="Start" Grid.Row="4" FontSize="15" Height="48" FontWeight="SemiBold" Background="#FAFAFA" Foreground="#131313" IsEnabled="False">
-            <StackPanel Orientation="Horizontal"><Path x:Name="Symbol" VerticalAlignment="Center" Fill="{Binding Foreground,ElementName=Start}" Data="M0,0 L10,6 0,12 Z"/>
-              <TextBlock x:Name="Action" Margin="10,0,0,0" Text="Запустить"/></StackPanel>
-          </Button>
+          <Grid Grid.Row="4" Height="48">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Button x:Name="Start" FontSize="15" FontWeight="SemiBold" Background="#FAFAFA" Foreground="#131313" IsEnabled="False">
+              <StackPanel Orientation="Horizontal"><Path x:Name="Symbol" VerticalAlignment="Center" Fill="{Binding Foreground,ElementName=Start}" Data="M0,0 L10,6 0,12 Z"/>
+                <TextBlock x:Name="Action" Margin="10,0,0,0" Text="Запустить"/></StackPanel>
+            </Button>
+            <Button x:Name="Rotate" Grid.Column="1" Margin="12,0,0,0" MinWidth="164" Padding="16,0"
+                    Background="#262626" Foreground="#FAFAFA" BorderThickness="1" BorderBrush="#525252"
+                    FontSize="15" FontWeight="SemiBold" ToolTip="Повернуть виртуальный монитор на 90°"
+                    AutomationProperties.Name="{Binding Text,ElementName=RotateLabel}">
+              <StackPanel Orientation="Horizontal">
+                <Canvas Width="22" Height="22" VerticalAlignment="Center">
+                  <Path Stroke="#FAFAFA" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                        StrokeLineJoin="Round" Data="M1.5,10 A9.5,9.5 0 0 1 11,1.5 L8,0 M11,1.5 L9,4 M20.5,12 A9.5,9.5 0 0 1 11,20.5 L14,22 M11,20.5 L13,18"/>
+                  <Rectangle x:Name="RotateTarget" Canvas.Left="7" Canvas.Top="5" Width="8" Height="12"
+                             RadiusX="1.8" RadiusY="1.8" Stroke="#FAFAFA" StrokeThickness="1.6" RenderTransformOrigin=".5,.5"/>
+                </Canvas>
+                <TextBlock x:Name="RotateLabel" Text="В книжный" Margin="10,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+          </Grid>
         </Grid>
         <Border Grid.Column="1" BorderBrush="#303030" BorderThickness="1" Background="#171717" CornerRadius="19" MinHeight="316">
           <Grid Margin="12">
@@ -246,10 +263,9 @@
         </StackPanel>
       </Grid>
       <DockPanel Height="58">
-        <Button x:Name="Rotate" DockPanel.Dock="Right" Content="В книжный" ToolTip="Повернуть виртуальный монитор"/>
         <CheckBox x:Name="Follow" Content="Поворот с телефона" ToolTip="Для Extend на Android 0.4.0 и новее. Поворот после двух отчётов телефона."/>
         <CheckBox x:Name="Record" Content="Запись показателей" Margin="22,0" ToolTip="Сохранять локальную диагностику без изображения и данных сопряжения"/>
-        <Button x:Name="Lite" Content="Лёгкий режим" HorizontalAlignment="Left" ToolTip="Выбрать 720p, 30 FPS, 5 Мбит/с"/>
+        <Button x:Name="Lite" Content="Лёгкий режим" HorizontalAlignment="Right" ToolTip="Выбрать 720p, 30 FPS, 5 Мбит/с"/>
       </DockPanel>
       <Border Height="1" Background="#303030"/>
       <UniformGrid Columns="4" Margin="0,17,0,20">
