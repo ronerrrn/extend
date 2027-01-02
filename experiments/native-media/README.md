@@ -1,4 +1,4 @@
-# Extend · Native Media 0.4.0
+# Extend · Native Media 0.4.1
 
 Основной режим Extend для Windows x64. В [отчёте](REPORT.md) приведены измерения, архитектура и ограничения.
 

@@ -19,7 +19,7 @@ using Path = System.IO.Path;
 
 [assembly: AssemblyTitle("Extend")]
 [assembly: AssemblyProduct("Extend")]
-[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.4.1.0")]
 
 sealed class Desktop {
     [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(IntPtr hwnd,int flags);

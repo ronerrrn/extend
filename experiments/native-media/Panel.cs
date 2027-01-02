@@ -32,7 +32,7 @@ sealed class Panel : Form {
     }
     Panel(bool test) {
         check=test;
-        Text="Extend  /  Native media     0.4.0";
+        Text="Extend  /  Native media     0.4.1";
         ClientSize=new Size(480,622);
         StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedSingle;

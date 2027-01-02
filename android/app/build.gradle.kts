@@ -11,8 +11,8 @@ android {
         applicationId = "io.extend.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 400
-        versionName = "0.4.0"
+        versionCode = 401
+        versionName = "0.4.1"
     }
 
     // Keep an all-in-one APK for sideloading, plus smaller single-ABI builds.
